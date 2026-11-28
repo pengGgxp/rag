@@ -16,6 +16,7 @@ import {
   FileText,
   Globe,
   Loader2,
+  Monitor,
   Minimize2,
   PanelRightClose,
   PanelRightOpen,
@@ -52,7 +53,7 @@ import { ConversationActivity } from "./conversation-activity";
 import { MessageFileProvider, MessageFiles, useMessageFiles } from "./conversation-files";
 import { workspaceFileId } from "./workspace-file-link";
 import { plainLinkClick } from "./resource-file-link";
-import { ConversationPreview } from "./cloud-preview";
+import { PreviewSurface, type Preview as CloudPreview } from "./cloud-preview";
 import { CloudComputerProvider } from "./cloud-computer-context";
 import { ConversationThinking } from "./conversation-thinking";
 import { citationMarkers } from "./citation-markers";
@@ -388,8 +389,11 @@ export function ChatWorkspace({
     error?: boolean;
   } | null>(null);
   const [preview, setPreview] = useState<{ citation: Citation; messageId: string } | null>(null);
+  const [cloudPreviewId, setCloudPreviewId] = useState<string | null>(null);
+  const cloudPreviewTrigger = useRef<HTMLElement | null>(null);
+  const [selectedCitationKey, setSelectedCitationKey] = useState<string | null>(null);
   const [citationState, setCitationState] = useState<{ state: string; url?: string } | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<"citations" | "traces">("citations");
+  const [inspectorTab, setInspectorTab] = useState<"preview" | "citations" | "traces">("citations");
   const citedConversationId = conversationId;
   useEffect(() => {
     setCitationState(null);
@@ -415,6 +419,11 @@ export function ChatWorkspace({
   const traceRows = useMemo(() => (conversation?.messages ?? []).flatMap(message =>
     message.role === "assistant" ? message.traces.map(item => ({ message, item })) : []),
   [conversation?.messages]);
+  const cloudPreviewRows = useMemo(() => {
+    const rows = (conversation?.messages ?? []).flatMap(message => message.role === "assistant"
+      ? (message.tool_events ?? []).flatMap(item => item.preview ? [{ message, preview: item.preview }] : []) : []);
+    return [...new Map(rows.map(row => [row.preview.id, row])).values()];
+  }, [conversation?.messages]);
   const [editing, setEditing] = useState(false);
   const [renameTarget, setRenameTarget] = useState<HistoryItem | null>(null);
   const [title, setTitle] = useState("");
@@ -671,6 +680,8 @@ export function ChatWorkspace({
     draftReady.current = true;
     setPreview(null);
     setTrace(null);
+    setCloudPreviewId(null);
+    setSelectedCitationKey(null);
     const cached = conversationId ? cache.current.get(conversationId) : null;
     setConversation(cached ?? null);
     setConversationError("");
@@ -1316,17 +1327,58 @@ export function ChatWorkspace({
     return () => clearInterval(timer);
   }, [running]);
   function openCitation(citation: Citation, messageId: string) {
+    setCloudPreviewId(null);
+    setSelectedCitationKey(`${messageId}:${citation.chunk_id}`);
     setPreview({ citation, messageId });
     setTrace(null);
     setInspectorTab("citations");
+    inspector.setMode("text");
     inspector.setOpen(true);
   }
   function openTrace(item: Trace) {
+    setCloudPreviewId(null);
     setPreview(null);
     setTrace(item);
     setInspectorTab("traces");
+    inspector.setMode("text");
     inspector.setOpen(true);
   }
+  function openCloudPreview(id: string, trigger?: HTMLElement | null) {
+    cloudPreviewTrigger.current = trigger ?? null;
+    setCloudPreviewId(id);
+    setPreview(null);
+    setTrace(null);
+    setInspectorTab("preview");
+    inspector.setMode("preview");
+    inspector.setOpen(true);
+  }
+  function closeCloudPreview() {
+    setCloudPreviewId(null);
+    requestAnimationFrame(() => {
+      if (cloudPreviewTrigger.current?.isConnected) cloudPreviewTrigger.current.focus();
+    });
+  }
+  useEffect(() => {
+    const show = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; trigger?: HTMLElement }>).detail;
+      openCloudPreview(detail.id, detail.trigger);
+    };
+    window.addEventListener("zhiku:preview", show);
+    return () => window.removeEventListener("zhiku:preview", show);
+  }, [inspector.setMode, inspector.setOpen]);
+  useEffect(() => {
+    if (!cloudPreviewId || inspectorTab !== "preview") return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')];
+      if (dialogs.some(dialog => !dialog.querySelector("#chat-inspector"))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeCloudPreview();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [cloudPreviewId, inspectorTab]);
   return (
     <CloudComputerProvider
       scope={{ userId: session.user.id, conversationId: conversation?.id ?? null }}>
@@ -1587,7 +1639,6 @@ export function ChatWorkspace({
           follow.current = true; setLatest(false);
         }}><ArrowDown size={14} />回到最新</button></div>}
         <div className="composer-area">
-          <ConversationPreview key={`${session.user.id}:${conversation?.id ?? "new"}`} />
           {running && <div className="turn-status">
             <Loader2 size={15} className="spin" aria-hidden="true" />
             <span role="status">
@@ -1799,30 +1850,51 @@ export function ChatWorkspace({
       </AnimatePresence>
       <WorkspaceInspector>
         <section id="chat-inspector" className="chat-inspector" aria-label="对话详情">
-          <header className="chat-inspector-header">
-            <h2>对话详情</h2>
-            <Tooltip content="隐藏对话侧栏">
-              <button type="button" className="icon-button" aria-label="隐藏对话侧栏"
-                onClick={() => inspector.setOpen(false)}>
-                <PanelRightClose size={17} />
-              </button>
-            </Tooltip>
-          </header>
           <Tabs.Root className="chat-inspector-tabs-root" value={inspectorTab}
             onValueChange={value => {
-              if (value !== "citations" && value !== "traces") return;
-              setInspectorTab(value);
+              if (value !== "preview" && value !== "citations" && value !== "traces") return;
+              setInspectorTab(value as "preview" | "citations" | "traces");
+              inspector.setMode(value === "preview" ? "preview" : "text");
               setPreview(null);
               setTrace(null);
             }}>
-            <Tabs.List className="chat-inspector-tabs" aria-label="对话详情类型">
-              <Tabs.Trigger value="citations">
-                引用<span>{citationRows.length + webSourceRows.length}</span>
-              </Tabs.Trigger>
-              <Tabs.Trigger value="traces">
-                检索记录<span>{traceRows.length}</span>
-              </Tabs.Trigger>
-            </Tabs.List>
+            <div className="chat-inspector-toolbar">
+              {preview ? <>
+                <button type="button" className="chat-inspector-back" onClick={() => setPreview(null)}>
+                  <ArrowLeft size={15} />全部引用
+                </button>
+                <span className="chat-inspector-context">引用 {Math.max(1, citationRows.findIndex(row =>
+                  row.message.id === preview.messageId && row.citation.chunk_id === preview.citation.chunk_id) + 1)}</span>
+              </> : trace ? <>
+                <button type="button" className="chat-inspector-back" onClick={() => setTrace(null)}>
+                  <ArrowLeft size={15} />全部检索记录
+                </button>
+                <span className="chat-inspector-context">回答 {traceRows.find(row => row.item.id === trace.id)?.message.sequence ?? ""}</span>
+              </> : <Tabs.List className="chat-inspector-tabs" aria-label="对话详情类型">
+                <Tabs.Trigger value="preview" className="chat-inspector-tab-cloud">
+                  <Monitor size={14} aria-hidden="true" />云电脑<span>{cloudPreviewRows.length}</span>
+                </Tabs.Trigger>
+                <Tabs.Trigger value="citations">
+                  引用<span>{citationRows.length + webSourceRows.length}</span>
+                </Tabs.Trigger>
+                <Tabs.Trigger value="traces">
+                  检索记录<span>{traceRows.length}</span>
+                </Tabs.Trigger>
+              </Tabs.List>}
+            </div>
+            <Tabs.Content value="preview" className="chat-inspector-body chat-inspector-preview-body">
+              {cloudPreviewId ? <PreviewSurface key={cloudPreviewId} id={cloudPreviewId} onClose={closeCloudPreview} />
+                : cloudPreviewRows.length ? <section className="chat-inspector-group" aria-label="云电脑预览">
+                  {cloudPreviewRows.map(({ message, preview: item }) => (
+                    <button type="button" className="chat-inspector-item" key={item.id}
+                      onClick={event => openCloudPreview(item.id, event.currentTarget)}>
+                      <Monitor size={16} aria-hidden="true" />
+                      <span><strong>{item.name}</strong><small>{item.summary || `回答 ${message.sequence}`}</small></span>
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </button>
+                  ))}
+                </section> : <p className="chat-inspector-empty">暂无云电脑预览</p>}
+            </Tabs.Content>
             <Tabs.Content value="citations" className="chat-inspector-body">
               <AnimatePresence mode="wait" initial={false}>
                 {preview ? (
@@ -1832,26 +1904,50 @@ export function ChatWorkspace({
                     animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                     exit={{ opacity: 0, filter: "blur(4px)" }}
                     transition={{ duration: 0.25 }}>
-                    <button type="button" className="chat-inspector-back"
-                      onClick={() => setPreview(null)}><ArrowLeft size={15} />全部引用</button>
                     <div className="chat-inspector-reference-heading">
                       <FileText size={18} aria-hidden="true" />
                       <div>
                         <h3 title={preview.citation.filename}>{preview.citation.filename}</h3>
-                        <p>{preview.citation.knowledge_base_name}
-                          {preview.citation.page_number ? ` · 第 ${preview.citation.page_number} 页` : ""}
-                          {preview.citation.heading_path ? ` · ${preview.citation.heading_path}` : ""}
-                          {` · 字符 ${preview.citation.char_start}–${preview.citation.char_end}`}
-                        </p>
+                        <p>回答 {citationRows.find(row => row.message.id === preview.messageId
+                          && row.citation.chunk_id === preview.citation.chunk_id)?.message.sequence ?? ""}</p>
                       </div>
                     </div>
+                    <dl className="chat-inspector-metadata">
+                      <div><dt>知识库</dt><dd>{preview.citation.knowledge_base_name}</dd></div>
+                      {(preview.citation.page_number || preview.citation.heading_path) && <div>
+                        <dt>位置</dt><dd>{[preview.citation.page_number ? `第 ${preview.citation.page_number} 页` : "",
+                          preview.citation.heading_path].filter(Boolean).join(" · ")}</dd>
+                      </div>}
+                      <div><dt>字符范围</dt><dd><code>{preview.citation.char_start}–{preview.citation.char_end}</code></dd></div>
+                    </dl>
                     {citationState?.state === "changed" ? <p className="chat-inspector-status" role="status">原文已变化</p>
                       : citationState?.state === "unavailable" ? <p className="chat-inspector-status" role="status">原文不可用</p>
                       : citationState?.state === "unknown" ? <p className="chat-inspector-status" role="status">无法确认原文状态</p>
                       : citationState?.url ? <a className="chat-inspector-original" href={citationState.url}>
                         <ExternalLink size={14} />查看当前原件</a>
                       : <p className="chat-inspector-status" role="status">正在核对原文</p>}
-                    <blockquote className="chat-inspector-quote">{preview.citation.text}</blockquote>
+                    <section className="chat-inspector-excerpt">
+                      <h4>原文摘录</h4>
+                      <blockquote className="chat-inspector-quote">{preview.citation.text}</blockquote>
+                    </section>
+                    {citationRows.length > 1 && <nav className="chat-inspector-pagination" aria-label="切换引用">
+                      <button type="button" className="secondary" disabled={citationRows.findIndex(row =>
+                        row.message.id === preview.messageId && row.citation.chunk_id === preview.citation.chunk_id) <= 0}
+                        onClick={() => { const index = citationRows.findIndex(row => row.message.id === preview.messageId
+                          && row.citation.chunk_id === preview.citation.chunk_id); const row = citationRows[index - 1];
+                          if (row) openCitation(row.citation, row.message.id); }}>
+                        <ArrowLeft size={14} />上一条
+                      </button>
+                      <span>{Math.max(1, citationRows.findIndex(row => row.message.id === preview.messageId
+                        && row.citation.chunk_id === preview.citation.chunk_id) + 1)} / {citationRows.length}</span>
+                      <button type="button" className="secondary" disabled={citationRows.findIndex(row =>
+                        row.message.id === preview.messageId && row.citation.chunk_id === preview.citation.chunk_id) >= citationRows.length - 1}
+                        onClick={() => { const index = citationRows.findIndex(row => row.message.id === preview.messageId
+                          && row.citation.chunk_id === preview.citation.chunk_id); const row = citationRows[index + 1];
+                          if (row) openCitation(row.citation, row.message.id); }}>
+                        下一条<ChevronRight size={14} />
+                      </button>
+                    </nav>}
                   </Motion.div>
                 ) : (
                   <Motion.div key="citations-list"
@@ -1863,7 +1959,7 @@ export function ChatWorkspace({
                     {!!citationRows.length && <section className="chat-inspector-group" aria-label="知识库引用">
                       <h3>知识库</h3>
                       {citationRows.map(({ message, citation }, idx) => (
-                        <Motion.button type="button" className="chat-inspector-item"
+                        <Motion.button type="button" className={`chat-inspector-item${selectedCitationKey === `${message.id}:${citation.chunk_id}` ? " is-selected" : ""}`}
                           key={`${message.id}:${citation.chunk_id}`}
                           {...springChoice}
                           onClick={() => openCitation(citation, message.id)}>
@@ -1903,9 +1999,6 @@ export function ChatWorkspace({
                     animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                     exit={{ opacity: 0, filter: "blur(4px)" }}
                     transition={{ duration: 0.25 }}>
-                    <button type="button" className="chat-inspector-back"
-                      onClick={() => setTrace(null)}><ArrowLeft size={15} />全部检索记录</button>
-                    <h3 className="chat-inspector-trace-title">{trace.knowledge_base_name}</h3>
                     <TraceInspector traceId={trace.id} knowledgeBaseId={trace.knowledge_base_id} />
                   </Motion.div>
                 ) : !traceRows.length ? <p className="chat-inspector-empty">暂无检索记录</p> : (

@@ -141,9 +141,10 @@ p {
   transition: grid-template-columns 0.2s ease-out;
 }
 .workspace.workspace-chat.workspace-chat-inspector-open {
-  grid-template-columns: var(--chat-sidebar-width) minmax(0, 1fr) var(--chat-inspector-width);
+  grid-template-columns: var(--chat-sidebar-width) minmax(420px, 1fr) var(--chat-inspector-width);
 }
 .workspace-inspector-host {
+  position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -151,6 +152,31 @@ p {
   background: var(--surface);
 }
 .workspace-inspector-host[hidden] { display: none; }
+.workspace-inspector-resizer {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: 0;
+}
+.workspace-inspector-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background 0.16s ease;
+}
+.workspace-inspector-resizer:hover::after,
+.workspace-inspector-resizer:focus-visible::after,
+.workspace-inspector-resizer:active::after { background: var(--brand); }
+.workspace-inspector-resizer:focus-visible::after { box-shadow: 0 0 0 2px var(--brand-soft); }
 .workspace-inspector-target,
 .workspace-inspector-mobile-target { width: 100%; height: 100%; min-height: 0; }
 .workspace-inspector-mobile-target { flex: 1; overflow: hidden; }
