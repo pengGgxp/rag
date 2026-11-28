@@ -11,7 +11,7 @@ import { WorkspaceNavigation, WorkspaceShell } from "./workspace-shell";
 import { KnowledgeNavigation } from "./knowledge-navigation";
 import { WorkspaceHeader, WorkspaceSkeleton } from "./workspace-header";
 import { useDocumentUploads } from "./document-uploads";
-import { documentIssue, documentRetryLabel } from "./workspace-types";
+import { documentIssue, documentRetryLabel, workspaceScreen } from "./workspace-types";
 import type {
   Health,
   KnowledgeBase,
@@ -87,8 +87,7 @@ export default function KnowledgeWorkspace() {
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
-  const screen: WorkspaceScreen = params.has("conversation") || params.has("chat")
-    ? "chat" : selectedId ? "knowledge" : "catalog";
+  const screen: WorkspaceScreen = workspaceScreen(params);
   useEffect(() => {
     if (pathname === "/" && params.has("extensions")) router.replace("/extensions", { scroll: false });
   }, [pathname, params, router]);
@@ -462,7 +461,7 @@ export default function KnowledgeWorkspace() {
           libraryLoading={libraryLoading}
           canEdit={canEdit}
           onCatalog={() => {
-            router.push("/", { scroll: false });
+            router.push("/?catalog=1", { scroll: false });
             setSidebarOpen(false);
           }}
           onViewChange={(nextView) => {
@@ -971,7 +970,7 @@ export default function KnowledgeWorkspace() {
             <p>知识库可能已删除，或你没有访问权限。</p>
               <button
                 className="secondary"
-                onClick={() => router.replace("/", { scroll: false })}
+                onClick={() => router.replace("/?catalog=1", { scroll: false })}
               >
                 查看全部知识库
               </button>

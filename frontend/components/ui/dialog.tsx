@@ -4,6 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { motion, useReducedMotion } from "motion/react";
 import { X } from "lucide-react";
 import { CSSProperties, ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { springPop } from "./motion";
 
 export function Dialog({
   title,
@@ -49,6 +50,7 @@ export function Dialog({
         ...(above ? { bottom: window.innerHeight - rect.top + 8, top: "auto" }
           : { top: rect.bottom + 8, bottom: "auto" }),
         maxHeight: Math.max(120, above ? rect.top - 20 : window.innerHeight - rect.bottom - 20),
+        transformOrigin: above ? "bottom left" : "top left",
       });
     };
     update();
@@ -139,9 +141,9 @@ export function Dialog({
           }}
         >
           <motion.div
-            initial={reducedMotion ? false : fullScreen ? { opacity: 0 } : anchor ? { opacity: 0, y: 4 } : { opacity: 0, scale: 0.97, y: 6 }}
-            animate={fullScreen ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
+            initial={reducedMotion ? false : fullScreen ? { opacity: 0 } : anchor ? { opacity: 0, scale: 0.95, y: 6, filter: "blur(4px)" } : { opacity: 0, scale: 0.97, y: 6 }}
+            animate={fullScreen ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
+            transition={reducedMotion ? { duration: 0 } : anchor ? springPop : { duration: 0.16, ease: "easeOut" }}
           >
             <div className={anchor ? "sr-only" : settingsWindow ? "settings-dialog-heading" : "modal-heading"}>
               <DialogPrimitive.Title>{title}</DialogPrimitive.Title>

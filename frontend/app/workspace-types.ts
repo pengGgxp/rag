@@ -81,3 +81,8 @@ export type Preview = {
 
 export type WorkspaceScreen = "catalog" | "knowledge" | "chat" | "extensions" | "files" | "billing";
 export type KnowledgeView = "documents" | "retrieval" | "settings";
+
+export function workspaceScreen(params: { has(name: string): boolean; get(name: string): string | null }): WorkspaceScreen {
+  if (params.has("library")) return params.get("library") ? "knowledge" : "catalog";
+  return params.has("catalog") ? "catalog" : "chat";
+}

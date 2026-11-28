@@ -5,6 +5,7 @@ import { Check, Loader2, MoreHorizontal, Pencil, Pin, Search, Trash2, X } from "
 import { request } from "./api";
 import { Modal } from "./modal";
 import { Tooltip } from "../components/ui/tooltip";
+import { Motion, springPress } from "../components/ui/motion";
 import "./conversation-management.css";
 
 export type HistoryItem = {
@@ -14,12 +15,25 @@ export type HistoryItem = {
 type SearchItem = { id: string; title: string; updated_at: string; snippet: string; message_id: string | null };
 type Page<T> = { items: T[]; next_cursor: string | null };
 
+const timeFormat = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+const dateFormat = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric" });
+
 function group(item: HistoryItem) {
   if (item.pinned_at) return "置顶";
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
   const date = new Date(item.updated_at);
   return date >= today ? "今天" : date >= yesterday ? "昨天" : "更早";
+}
+
+function formatHistoryTime(item: HistoryItem) {
+  const date = new Date(item.updated_at);
+  if (Number.isNaN(date.getTime())) return "";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  if (date >= today) return timeFormat.format(date);
+  if (date >= yesterday) return "昨天";
+  return dateFormat.format(date);
 }
 
 export function ConversationHistory({ items, selected, onSelect, onRename, onDelete, onPin, libraries, cursor, onMore, busy, error, retry }: {
@@ -38,32 +52,39 @@ export function ConversationHistory({ items, selected, onSelect, onRename, onDel
     return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
   }, []);
   return <>
-    <button className="history-search-trigger" onClick={() => setSearchOpen(true)}><Search size={16} /><span>搜索对话</span></button>
+    <Motion.button className="history-search-trigger" onClick={() => setSearchOpen(true)} {...springPress}>
+      <Search size={15} /><span>搜索对话</span>
+    </Motion.button>
     <nav className="conversation-list managed-history" aria-label="历史对话">
       {["置顶", "今天", "昨天", "更早"].map(label => {
         const rows = items.filter(item => group(item) === label);
         return rows.length ? <section key={label} aria-label={label}><h2 className="history-heading">{label}</h2>
-          {rows.map(item => <div key={item.id} className={`conversation-item ${selected === item.id ? "selected" : ""}`}>
-            <button title={item.title} aria-current={selected === item.id ? "page" : undefined} onClick={() => onSelect(item.id)}>
-              <span>{item.title}</span>{item.active_request_id && <span className="history-running" aria-label="正在回答" />}
-            </button>
-            <details className="history-more" open={menu === item.id} onToggle={event => {
-              if (event.currentTarget.open) setMenu(item.id); else setMenu(value => value === item.id ? null : value);
-            }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={event => {
-              if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMenu(null); event.currentTarget.querySelector("summary")?.focus(); }
-            }}>
-              <summary aria-label={`管理对话 ${item.title}`} onClick={event => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                setMenuPosition({ top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 158)),
-                  left: Math.max(8, Math.min(rect.right - 164, window.innerWidth - 172)) });
-              }}><MoreHorizontal size={17} /></summary>
-              <div role="group" aria-label="对话操作" style={{ position: "fixed", ...menuPosition }}>
-                <button onClick={() => { setMenu(null); onRename(item); }}><Pencil size={15} />重命名</button>
-                <button onClick={() => { setMenu(null); onPin(item); }}><Pin size={15} />{item.pinned_at ? "取消置顶" : "置顶"}</button>
-                <button className="history-delete" onClick={() => { setMenu(null); onDelete(item); }}><Trash2 size={15} />删除</button>
-              </div>
-            </details>
-          </div>)}</section> : null;
+          {rows.map(item => (
+            <div key={item.id} className={`conversation-item ${selected === item.id ? "selected" : ""}`}>
+              <button title={item.title} aria-current={selected === item.id ? "page" : undefined} onClick={() => onSelect(item.id)}>
+                <span>{item.title}</span>
+                {item.active_request_id
+                  ? <span className="history-running" aria-label="正在回答" />
+                  : <small className="history-time">{formatHistoryTime(item)}</small>}
+              </button>
+              <details className="history-more" open={menu === item.id} onToggle={event => {
+                if (event.currentTarget.open) setMenu(item.id); else setMenu(value => value === item.id ? null : value);
+              }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={event => {
+                if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMenu(null); event.currentTarget.querySelector("summary")?.focus(); }
+              }}>
+                <summary aria-label={`管理对话 ${item.title}`} onClick={event => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setMenuPosition({ top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 158)),
+                    left: Math.max(8, Math.min(rect.right - 164, window.innerWidth - 172)) });
+                }}><MoreHorizontal size={16} /></summary>
+                <div role="group" aria-label="对话操作" style={{ position: "fixed", ...menuPosition }}>
+                  <button onClick={() => { setMenu(null); onRename(item); }}><Pencil size={15} />重命名</button>
+                  <button onClick={() => { setMenu(null); onPin(item); }}><Pin size={15} />{item.pinned_at ? "取消置顶" : "置顶"}</button>
+                  <button className="history-delete" onClick={() => { setMenu(null); onDelete(item); }}><Trash2 size={15} />删除</button>
+                </div>
+              </details>
+            </div>
+          ))}</section> : null;
       })}
       {busy && <p className="sidebar-empty" role="status">正在加载…</p>}
       {error && <div className="history-error" role="alert">{error}<button onClick={retry}>重试</button></div>}
