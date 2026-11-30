@@ -1,7 +1,29 @@
 "use client";
 
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { ReactNode } from "react";
+
+export const springPress = {
+  whileTap: { scale: 0.97 },
+  transition: { type: "spring", stiffness: 550, damping: 30 },
+} as const;
+
+export const springChoice = {
+  whileTap: { scale: 0.985 },
+  transition: { type: "spring", stiffness: 450, damping: 28 },
+} as const;
+
+export const springToast = {
+  type: "spring",
+  stiffness: 280,
+  damping: 24,
+} as const;
+
+export const springPop = {
+  type: "spring",
+  stiffness: 420,
+  damping: 30,
+} as const;
 
 export function PageReveal({
   children,
@@ -25,3 +47,4 @@ export function PageReveal({
 }
 
 export const Motion = motion;
+export { AnimatePresence };

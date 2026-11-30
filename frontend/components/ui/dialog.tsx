@@ -4,6 +4,12 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { motion, useReducedMotion } from "motion/react";
 import { X } from "lucide-react";
 import { CSSProperties, ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { springPop } from "./motion";
+
+const menuTransition = {
+  duration: 0.22,
+  ease: [0.215, 0.61, 0.355, 1] as const,
+};
 
 export function Dialog({
   title,
@@ -16,6 +22,9 @@ export function Dialog({
   settingsWindow = false,
   restoreFocusSelector,
   anchor,
+  anchorWidth = 360,
+  anchorAlign = "start",
+  anchorMotion = "popover",
   headerActions,
   initialFocusSelector,
 }: {
@@ -29,6 +38,9 @@ export function Dialog({
   settingsWindow?: boolean;
   restoreFocusSelector?: string;
   anchor?: HTMLElement | null;
+  anchorWidth?: number;
+  anchorAlign?: "start" | "end";
+  anchorMotion?: "popover" | "menu";
   headerActions?: ReactNode;
   initialFocusSelector?: string;
 }) {
@@ -41,14 +53,22 @@ export function Dialog({
     interactedOutside.current = false;
     const update = () => {
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(360, window.innerWidth - 24);
-      const above = rect.top >= 240;
+      const width = Math.min(anchorWidth, window.innerWidth - 24);
+      const measuredHeight = contentRef.current?.offsetHeight ?? (anchorMotion === "menu" ? 168 : 240);
+      const spaceBelow = window.innerHeight - rect.bottom - 20;
+      const spaceAbove = rect.top - 20;
+      const above = anchorMotion === "menu"
+        ? spaceBelow < measuredHeight && spaceAbove > spaceBelow
+        : rect.top >= 240;
+      const rawLeft = anchorAlign === "end" ? rect.right - width : rect.left;
+      const horizontalOrigin = anchorAlign === "end" ? "right" : "left";
       setPosition({
         width,
-        left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
-        ...(above ? { bottom: window.innerHeight - rect.top + 8, top: "auto" }
-          : { top: rect.bottom + 8, bottom: "auto" }),
+        left: Math.max(12, Math.min(rawLeft, window.innerWidth - width - 12)),
+        ...(above ? { bottom: window.innerHeight - rect.top + 6, top: "auto" }
+          : { top: rect.bottom + 6, bottom: "auto" }),
         maxHeight: Math.max(120, above ? rect.top - 20 : window.innerHeight - rect.bottom - 20),
+        transformOrigin: `${above ? "bottom" : "top"} ${horizontalOrigin}`,
       });
     };
     update();
@@ -58,7 +78,7 @@ export function Dialog({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [anchor]);
+  }, [anchor, anchorAlign, anchorMotion, anchorWidth]);
   const closeButton = (
     <DialogPrimitive.Close asChild>
       <button className="icon-button" aria-label="关闭" title="关闭" disabled={busy}>
@@ -98,9 +118,13 @@ export function Dialog({
           onCloseAutoFocus={(event) => {
             if (anchor) {
               event.preventDefault();
-              const anotherDialog = Array.from(document.querySelectorAll('[role="dialog"][data-state="open"]'))
-                .some(element => element !== contentRef.current);
-              if (!interactedOutside.current && !anotherDialog) {
+              // 只有在本层之后打开、且不包含触发按钮的弹窗（例如从菜单进入的确认框）才接管焦点；
+              // 本层之下的手机导航抽屉等外层弹窗不算阻挡，仍需把焦点还给触发按钮。
+              const blockingDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]'))
+                .filter(element => element !== contentRef.current
+                  && !!(anchor.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))
+                .some(element => !anchor.isConnected || !element.contains(anchor));
+              if (!interactedOutside.current && !blockingDialog) {
                 const target = restoreFocusSelector ? document.querySelector<HTMLElement>(restoreFocusSelector) : null;
                 if (target && target.getClientRects().length) target.focus();
                 else if (anchor.isConnected) anchor.focus();
@@ -139,9 +163,27 @@ export function Dialog({
           }}
         >
           <motion.div
-            initial={reducedMotion ? false : fullScreen ? { opacity: 0 } : anchor ? { opacity: 0, y: 4 } : { opacity: 0, scale: 0.97, y: 6 }}
-            animate={fullScreen ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
+            initial={
+              reducedMotion
+                ? false
+                : fullScreen
+                  ? { opacity: 0 }
+                  : anchorMotion === "menu" && anchor
+                    ? { opacity: 0, scale: 0.9, y: 4, filter: "blur(4px)" }
+                    : anchor
+                      ? { opacity: 0, scale: 0.95, y: 6, filter: "blur(4px)" }
+                      : { opacity: 0, scale: 0.97, y: 6 }
+            }
+            animate={fullScreen ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
+            transition={
+              reducedMotion
+                ? { duration: 0 }
+                : anchorMotion === "menu" && anchor
+                  ? menuTransition
+                  : anchor
+                    ? springPop
+                    : { duration: 0.16, ease: "easeOut" }
+            }
           >
             <div className={anchor ? "sr-only" : settingsWindow ? "settings-dialog-heading" : "modal-heading"}>
               <DialogPrimitive.Title>{title}</DialogPrimitive.Title>

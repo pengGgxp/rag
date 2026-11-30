@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { BookOpen, FileBox, FileText, Loader2, RefreshCw } from "lucide-react";
+import { SelectionHighlight, SelectionHighlightItem, SelectionMenuMotion } from "../components/ui/selection-list";
 import { request } from "./api";
 
 export type MentionDocument = {
@@ -142,36 +143,40 @@ export const DocumentMentionMenu = forwardRef<MentionMenuHandle, {
     const description = item.kind === "resource" ? item.path : item.kind === "knowledge_base" ? "" : item.knowledge_base_name
       ?? catalog.knowledge_bases.find(library => library.id === item.knowledge_base_id)?.name
       ?? "知识库";
-    return <button key={`${item.kind}:${item.id}`} id={`document-mention-${optionIndex}`} type="button" role="option"
-      aria-selected={optionIndex === activeIndex} tabIndex={-1}
-      onMouseDown={event => event.preventDefault()} onMouseEnter={() => setIndex(optionIndex)}
-      onClick={() => onChoose(item, start, caret)}>
-      {isLibrary ? <BookOpen size={17} /> : item.kind === "resource" ? <FileBox size={17} /> : <FileText size={17} />}
-      <span className="extension-slash-copy"><strong>{name}</strong>
-        {!isLibrary && <small title={description}>{description}</small>}</span>
-      <span className="extension-slash-source">{isLibrary ? "知识库" : item.kind === "resource" ? "资源文件" : "文档"}</span>
-    </button>;
+    return <SelectionHighlightItem key={`${item.kind}:${item.id}`} value={`document-mention-${optionIndex}`}>
+      <button id={`document-mention-${optionIndex}`} type="button" role="option"
+        aria-selected={optionIndex === activeIndex} tabIndex={-1}
+        onMouseDown={event => event.preventDefault()} onMouseEnter={() => setIndex(optionIndex)}
+        onClick={() => onChoose(item, start, caret)}>
+        {isLibrary ? <BookOpen size={17} /> : item.kind === "resource" ? <FileBox size={17} /> : <FileText size={17} />}
+        <span className="extension-slash-copy"><strong title={name}>{name}</strong>
+          {!isLibrary && <small title={description}>{description}</small>}</span>
+        <span className="extension-slash-source">{isLibrary ? "知识库" : item.kind === "resource" ? "资源文件" : "文档"}</span>
+      </button>
+    </SelectionHighlightItem>;
   };
-  return <div className="extension-slash-menu document-mention-menu" ref={menu}>
+  return <SelectionMenuMotion className="extension-slash-menu document-mention-menu" origin="bottom left" menuRef={menu}>
     <div className="extension-slash-heading"><span>提及资料</span><kbd>@</kbd></div>
     {selected.length >= 8 ? <p role="status">每条消息最多提及 8 项资料</p>
       : !supportsTools ? <p role="status">当前模型无法使用资料引用，请先更换模型。</p>
       : loading ? <p role="status"><Loader2 size={14} className="spin" />正在查找资料…</p>
       : error ? <div role="alert"><p>{error}</p><button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}><RefreshCw size={14} />重试</button></div>
-      : <div id="composer-document-options" role="listbox" aria-label="提及知识库、文档或资源文件" className="extension-slash-options">
-        {!!knowledgeBases.length && <>
-          <div className="document-mention-group">知识库</div>
-          {knowledgeBases.map(item => renderOption(item, options.indexOf(item)))}
-        </>}
-        {!!documents.length && <>
-          <div className="document-mention-group">文档</div>
-          {documents.map(item => renderOption(item, options.indexOf(item)))}
-        </>}
-        {!!resources.length && <>
-          <div className="document-mention-group">资源文件</div>
-          {resources.map(item => renderOption(item, options.indexOf(item)))}
-        </>}
-        {!options.length && <p role="status">{normalizedQuery ? "没有匹配的资料" : "暂无可用资料"}</p>}
-      </div>}
-  </div>;
+      : <SelectionHighlight hover={false} value={options.length ? `document-mention-${activeIndex}` : null}>
+        <div id="composer-document-options" role="listbox" aria-label="提及知识库、文档或资源文件" className="extension-slash-options">
+          {!!knowledgeBases.length && <>
+            <div className="document-mention-group">知识库</div>
+            {knowledgeBases.map(item => renderOption(item, options.indexOf(item)))}
+          </>}
+          {!!documents.length && <>
+            <div className="document-mention-group">文档</div>
+            {documents.map(item => renderOption(item, options.indexOf(item)))}
+          </>}
+          {!!resources.length && <>
+            <div className="document-mention-group">资源文件</div>
+            {resources.map(item => renderOption(item, options.indexOf(item)))}
+          </>}
+          {!options.length && <p role="status">{normalizedQuery ? "没有匹配的资料" : "暂无可用资料"}</p>}
+        </div>
+      </SelectionHighlight>}
+  </SelectionMenuMotion>;
 });

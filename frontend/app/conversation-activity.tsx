@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, CircleAlert, CircleDashed, CornerDownLeft, ExternalLink, FileText, Loader2, Search, Square, Wrench } from "lucide-react";
-import { Motion } from "../components/ui/motion";
+import { Check, ChevronRight, CircleAlert, CircleDashed, CornerDownLeft, ExternalLink, FileText, Loader2, Search, Sparkles, Square } from "lucide-react";
+import { ShimmeringText } from "@animate-ui/react/primitives/texts/shimmering";
+import { AnimatePresence, Motion } from "../components/ui/motion";
 import { ApiError, request } from "./api";
 import Link from "next/link";
 import { latestImageTask } from "./image-task-state";
@@ -137,14 +138,19 @@ export function ConversationActivity({ items, finished, detailRoot, turnFinished
     ? [[item.image_task.task_id, item.image_task] as const] : [])).values()];
   const previews = [...new Map(items.flatMap(item => item.preview
     ? [[item.preview.id, item.preview] as const] : [])).values()];
-  return <div className="conversation-activity">
-    <button type="button" className="activity-toggle" aria-expanded={expanded}
+  const isActive = Boolean(current) || !finished;
+  return <div className={`conversation-activity${isActive ? " is-running" : ""}${expanded ? " is-expanded" : ""}`}>
+    <button type="button" className="activity-toggle activity-pill" aria-expanded={expanded}
       aria-controls={regionId} aria-label={`${expanded ? "收起" : "展开"}处理过程`}
       onClick={() => setExpanded(!expanded)}>
+      {isActive ? <Loader2 size={14} className="spin activity-current-icon" aria-hidden="true" />
+        : <Sparkles size={14} className="activity-done-icon" aria-hidden="true" />}
+      <span role="status" className="activity-headline">
+        {isActive
+          ? <ShimmeringText text={headline} color="var(--agent)" shimmeringColor="#a5b4fc" />
+          : headline}
+      </span>
       <ChevronRight size={14} className={expanded ? "activity-chevron expanded" : "activity-chevron"} aria-hidden="true" />
-      {current || !finished ? <Loader2 size={14} className="spin activity-current-icon" aria-hidden="true" />
-        : <Wrench size={14} aria-hidden="true" />}
-      <span role="status">{headline}</span>
     </button>
     {notices.map(item => <div className={`activity-notice activity-${item.status}`} role="status" key={item.id}>
       <CircleAlert size={14} aria-hidden="true" />
@@ -161,24 +167,36 @@ export function ConversationActivity({ items, finished, detailRoot, turnFinished
     {previews.length > 0 && <div className="cloud-result-actions" aria-label="成果操作">
       {previews.map(preview => <PreviewResultAction key={preview.id} id={preview.id} name={preview.name} />)}
     </div>}
-    {expanded && <div id={regionId} className="activity-details"><ol className="activity-steps" aria-label="处理过程">
-      {ordered.map(step => {
-        if (step.type === "detail") return <li key={step.id} className="activity-detail">{step.content}</li>;
-        const item = itemById.get(step.id);
-        return item ? <Motion.li key={item.id} className={`activity-step activity-${item.status}`}
-        initial={false} animate={{ opacity: 1 }} transition={{ duration: 0.14 }}>
-        <span className="activity-state-icon" aria-hidden="true"><StatusIcon status={item.status} /></span>
-        <div className="activity-step-copy">
-          <span className="activity-step-title">
-            {item.kind === "retrieval" && <Search size={13} aria-hidden="true" />}
-            <strong>{item.label}</strong>
-            <span className="activity-state-label">{statusLabel[item.status]}</span>
-          </span>
-          {item.summary && <span className="activity-step-summary">{item.summary}</span>}
-          {detailRoot && item.executionId && <ToolReceipt path={`${detailRoot}/${item.executionId}`} />}
-        </div>
-      </Motion.li> : null; })}
-    </ol>{children}</div>}
+    <AnimatePresence initial={false}>
+      {expanded && (
+        <Motion.div id={regionId} className="activity-details"
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          exit={{ opacity: 0, height: 0 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
+          <ol className="activity-steps" aria-label="处理过程">
+            {ordered.map(step => {
+              if (step.type === "detail") return <li key={step.id} className="activity-detail">{step.content}</li>;
+              const item = itemById.get(step.id);
+              return item ? <Motion.li key={item.id} className={`activity-step activity-${item.status}`}
+                initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
+                <span className="activity-state-icon" aria-hidden="true"><StatusIcon status={item.status} /></span>
+                <div className="activity-step-copy">
+                  <span className="activity-step-title">
+                    {item.kind === "retrieval" && <Search size={13} aria-hidden="true" />}
+                    <strong>{item.label}</strong>
+                    <span className="activity-state-label">{statusLabel[item.status]}</span>
+                  </span>
+                  {item.summary && <span className="activity-step-summary">{item.summary}</span>}
+                  {detailRoot && item.executionId && <ToolReceipt path={`${detailRoot}/${item.executionId}`} />}
+                </div>
+              </Motion.li> : null;
+            })}
+          </ol>
+          {children}
+        </Motion.div>
+      )}
+    </AnimatePresence>
   </div>;
 }
 

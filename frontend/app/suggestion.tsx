@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Loader2, MessageSquare, Send, X } from "lucide-react";
 import { Dialog } from "../components/ui/dialog";
+import { Tooltip } from "../components/ui/tooltip";
 import { request } from "./api";
 import { useAuth } from "./auth";
 import "./admin/platform-content.css";
@@ -64,7 +65,12 @@ export function SuggestionProvider({ children }: { children: ReactNode }) {
   </Context.Provider>;
 }
 
-export function SuggestionEntry({ onOpen }: { onOpen: () => void }) {
+export function SuggestionEntry({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   const context = useContext(Context);
-  return <button className="navigation-item" data-suggestion-entry type="button" onClick={() => { onOpen(); context.open(); }}><MessageSquare size={18} />意见反馈</button>;
+  const button = <button className={`navigation-item${compact ? " chat-rail-action" : ""}`}
+    data-suggestion-entry type="button" aria-label={compact ? "意见反馈" : undefined}
+    onClick={() => { onOpen(); context.open(); }}>
+    <MessageSquare size={18} />{!compact && "意见反馈"}
+  </button>;
+  return compact ? <Tooltip content="意见反馈">{button}</Tooltip> : button;
 }
