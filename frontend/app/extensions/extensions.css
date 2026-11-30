@@ -96,11 +96,10 @@
 }
 .extension-picker-heading {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px 10px;
-  border-bottom: 1px solid var(--line);
+  padding: 12px 14px 4px;
 }
 .extension-picker-heading strong {
   color: var(--ink);
@@ -161,9 +160,9 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 36px;
+  min-height: 38px;
   padding: 6px 8px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 6px;
   color: var(--ink);
   font-size: 12.5px;
@@ -176,12 +175,22 @@
 }
 .extension-picker-item:has(input:checked) {
   background: var(--brand-soft);
-  border-color: #dbeafe;
+}
+.extension-picker-item:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--brand-border);
+}
+.extension-picker-item:has(input:disabled) {
+  cursor: not-allowed;
+  color: var(--muted);
 }
 .extension-picker-item input {
   margin: 0 0 0 auto;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+}
+.extension-picker-item input:focus {
+  box-shadow: none;
 }
 .extension-picker-item-icon {
   display: grid;
@@ -194,7 +203,7 @@
   flex-shrink: 0;
 }
 .extension-picker-item:has(input:checked) .extension-picker-item-icon {
-  background: #dbeafe;
+  background: var(--surface);
 }
 .extension-picker-item-copy {
   flex: 1;
@@ -238,9 +247,8 @@
 }
 .extension-picker-footer {
   margin-top: 6px;
-  padding: 6px 8px;
+  padding: 6px;
   border-top: 1px solid var(--line);
-  background: #f8fafc;
 }
 .extension-picker-footer a {
   display: flex;
@@ -263,19 +271,28 @@
   background: var(--brand-soft);
 }
 .composer:has(.extension-slash-menu) { position: relative; }
-.extension-slash-menu { position: absolute; z-index: 35; bottom: calc(100% + 8px); left: 0; width: min(430px, calc(100vw - 48px)); padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 12px 32px rgb(23 32 51 / 14%); max-height: min(380px, 48dvh); overflow-y: auto; color: var(--ink); }
-.extension-slash-heading { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; font-size: 11px; font-weight: 600; color: var(--muted); }
-.extension-slash-heading kbd { min-width: 22px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: inherit; }
-.extension-slash-menu p { display: flex; align-items: center; gap: 8px; padding: 10px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.extension-slash-options > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; color: var(--ink); }
-.extension-slash-options > button[aria-selected="true"] { background: var(--surface-muted); }
-.extension-slash-options > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.extension-slash-options > button > svg { flex-shrink: 0; color: var(--muted); }
-.extension-slash-copy { display: grid; gap: 4px; flex: 1; min-width: 0; }
-.extension-slash-copy strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.extension-slash-copy small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.extension-slash-source { flex-shrink: 0; font-size: 11px; color: var(--muted); }
-.document-mention-group { padding: 8px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+/* @ 与 / 输入补全：与锚定菜单共用表面 Token；焦点始终留在输入框，当前项只用浅色高亮表达。 */
+.extension-slash-menu { position: absolute; z-index: 35; bottom: calc(100% + 8px); left: 0; width: min(430px, calc(100vw - 48px)); padding: 6px; border: 1px solid var(--line); border-radius: var(--selection-radius); background: var(--surface); box-shadow: var(--selection-shadow); max-height: min(380px, 48dvh); overflow-y: auto; overscroll-behavior: contain; color: var(--ink); }
+.extension-slash-heading { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.extension-slash-heading > span { flex: 1; }
+.extension-slash-heading kbd { min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-muted); text-align: center; font: inherit; font-size: 11px; line-height: 1.5; }
+.extension-slash-menu p { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 8px; color: var(--muted); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.extension-slash-menu [role="alert"] { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 4px; }
+.extension-slash-menu [role="alert"] p, .extension-slash-menu > p[role="alert"] { color: var(--danger); }
+.extension-slash-options { display: grid; gap: 2px; }
+/* 当前项底色由 SelectionHighlight 滑动呈现；焦点始终留在输入框，条目不另画焦点框。 */
+.extension-slash-options [role="option"] { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; color: var(--ink); }
+.extension-slash-options [role="option"]:disabled { cursor: not-allowed; opacity: 0.6; }
+.extension-slash-options [role="option"] > svg { flex-shrink: 0; width: 16px; height: 16px; color: var(--muted); transition: color 0.14s ease; }
+.extension-slash-options [role="option"][aria-selected="true"] > svg { color: var(--brand); }
+.extension-slash-options [role="option"] > svg:last-child:not(:first-child) { color: var(--brand); }
+.extension-slash-copy { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.extension-slash-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.extension-slash-options [role="option"][aria-selected="true"] .extension-slash-copy strong { color: var(--brand); }
+.extension-slash-copy small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extension-slash-source { flex-shrink: 0; padding: 1px 6px; border-radius: 4px; background: var(--surface-muted); font-size: 11px; line-height: 1.6; color: var(--muted); }
+.extension-slash-options [role="option"][aria-selected="true"] .extension-slash-source { background: var(--surface); }
+.document-mention-group { padding: 8px 8px 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .document-mention-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--line); }
 .composer-input-shell { position: relative; min-height: 46px; max-height: 180px; overflow: hidden; }
 .composer-input-shell > textarea { position: relative; z-index: 1; display: block; overflow-wrap: anywhere; word-break: break-word; }

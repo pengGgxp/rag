@@ -52,6 +52,15 @@
   --form-section-gap: 24px;
   --warning-soft: #fffbeb;
   --warning-foreground: #92400e;
+  /* 交互边框与焦点：悬停边框、Cobalt/Indigo 浅描边，以及输入、选项的轻焦点环。 */
+  --border-strong: #cbd5e1;
+  --brand-border: #bfdbfe;
+  --agent-border: #c7d2fe;
+  --focus-ring-soft: #2563eb1f;
+  --agent-focus-ring-soft: #4f46e51f;
+  /* 嵌套在内容中的居中弹窗（如搜索对话）使用的轻遮罩与阴影。 */
+  --overlay-soft: #0f172a29;
+  --dialog-shadow: 0 24px 64px #17203324, 0 2px 8px #1720330d;
 }
 * {
   box-sizing: border-box;
@@ -1377,6 +1386,10 @@ tbody tr:hover {
   overscroll-behavior: contain;
 }
 .selection-surface:focus { outline: 0; }
+/* 锚定列表与输入补全的滑动高亮（SelectionHighlight），选中/悬停底色取 --brand-soft。 */
+.selection-item-slot { position: relative; }
+.selection-highlight { inset: 0; border-radius: 6px; background: var(--brand-soft); }
+.selection-item-slot > [role="option"] { position: relative; z-index: 1; }
 .modal {
   z-index: 41;
 }

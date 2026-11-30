@@ -118,9 +118,12 @@ export function Dialog({
           onCloseAutoFocus={(event) => {
             if (anchor) {
               event.preventDefault();
-              const openDialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]'))
-                .filter(element => element !== contentRef.current);
-              const blockingDialog = openDialogs.some(element => !anchor.isConnected || !element.contains(anchor));
+              // 只有在本层之后打开、且不包含触发按钮的弹窗（例如从菜单进入的确认框）才接管焦点；
+              // 本层之下的手机导航抽屉等外层弹窗不算阻挡，仍需把焦点还给触发按钮。
+              const blockingDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]'))
+                .filter(element => element !== contentRef.current
+                  && !!(anchor.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))
+                .some(element => !anchor.isConnected || !element.contains(anchor));
               if (!interactedOutside.current && !blockingDialog) {
                 const target = restoreFocusSelector ? document.querySelector<HTMLElement>(restoreFocusSelector) : null;
                 if (target && target.getClientRects().length) target.focus();

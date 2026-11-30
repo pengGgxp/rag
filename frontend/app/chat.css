@@ -704,11 +704,11 @@
   min-height: 30px;
   min-width: 0;
   max-width: 240px;
-  padding: 0 9px;
+  padding: 0 8px;
   gap: 5px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 6px;
-  background: var(--surface);
+  background: transparent;
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 500;
@@ -716,32 +716,36 @@
 }
 .request-picker-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .request-picker-trigger > svg { color: var(--muted); width: 14px; height: 14px; }
-.request-picker-trigger > svg:last-child { width: 12px; height: 12px; opacity: 0.75; }
+.request-picker-trigger > svg:last-child { width: 12px; height: 12px; opacity: 0.75; transition: transform 0.18s ease; }
 .request-picker-trigger:hover:not(:disabled) {
   background: var(--surface-muted);
-  border-color: #cbd5e1;
+}
+.request-picker-trigger:focus-visible {
+  outline: none;
+  border-color: var(--brand-border);
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
 }
 .request-picker-trigger[aria-expanded="true"] {
   background: var(--brand-soft);
-  border-color: #bfdbfe;
   color: var(--brand);
 }
 .request-picker-trigger[aria-expanded="true"] > svg {
   color: var(--brand);
 }
+.request-picker-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .request-thinking-trigger {
-  background: var(--agent-soft);
-  border-color: #e0e7ff;
   color: var(--agent);
 }
 .request-thinking-trigger > svg:first-child { color: var(--agent); }
 .request-thinking-trigger:hover:not(:disabled) {
-  background: #e0e7ff;
-  border-color: #c7d2fe;
+  background: var(--agent-soft);
+}
+.request-thinking-trigger:focus-visible {
+  border-color: var(--agent-border);
+  box-shadow: 0 0 0 3px var(--agent-focus-ring-soft);
 }
 .request-thinking-trigger[aria-expanded="true"] {
-  background: #e0e7ff;
-  border-color: #a5b4fc;
+  background: var(--agent-soft);
   color: var(--agent);
 }
 .request-thinking-trigger[aria-expanded="true"] > svg {
@@ -763,14 +767,13 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px 8px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  padding: 10px 14px 6px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .request-choice-heading > span {
-  color: var(--ink);
-  font-size: 13px;
+  color: var(--muted);
+  font-size: 11.5px;
   font-weight: 600;
 }
 .request-choice-heading small { font: inherit; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -778,51 +781,52 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 8px 10px 4px;
+  margin: 2px 8px 4px;
   padding: 0 10px;
   height: 34px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 6px;
   background: var(--surface-muted);
   color: var(--muted);
-  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
-.request-choice-search input { width: 100%; border: 0; background: transparent; padding: 0; font-size: 12.5px; }
-.request-choice-search input:focus { box-shadow: none; }
+.request-choice-search input,
+.request-choice-search input:focus { width: 100%; border: 0; background: transparent; padding: 0; font-size: 12.5px; box-shadow: none; outline: none; }
 .request-choice-search:focus-within {
-  border-color: var(--focus-ring);
+  border-color: var(--brand-border);
   background: var(--surface);
-  box-shadow: 0 0 0 3px #2563eb16;
 }
-.request-choice-list { display: grid; gap: 3px; padding: 6px; }
-.request-choice-list > button {
+.request-choice-list { display: grid; gap: 2px; padding: 4px 6px 6px; }
+/* 选中与悬停底色由 SelectionHighlight 在条目间滑动呈现；条目自身保持透明，只改文字与图标颜色。 */
+.request-choice-list [role="option"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 46px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   text-align: left;
   gap: 10px;
-  transition: background 0.14s ease, border-color 0.14s ease;
 }
-.request-choice-list > button:hover:not(:disabled) { background: var(--surface-muted); }
-.request-choice-list > button[aria-selected="true"] {
-  background: var(--brand-soft);
-  border-color: #dbeafe;
-}
-.request-choice-list > button[aria-selected="true"] .request-choice-copy strong {
+.request-choice-list [role="option"]:disabled { cursor: not-allowed; }
+.request-choice-list [role="option"]:disabled .request-choice-copy strong { color: var(--muted); }
+.request-choice-list [role="option"][aria-selected="true"] .request-choice-copy strong,
+.request-choice-list [role="option"]:focus-visible .request-choice-copy strong {
   color: var(--brand);
 }
-.request-choice-list > button > svg { color: var(--brand); }
-.request-choice-list > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.request-choice-list [role="option"] > svg { color: var(--brand); }
+.request-choice-list [role="option"]:focus-visible { outline: none; }
 .request-choice-copy { display: grid; gap: 2px; min-width: 0; }
 .request-choice-copy strong { color: var(--ink); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .request-choice-copy small { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .request-choice-unavailable { color: var(--warning-foreground); font-size: var(--form-label-size); }
 .request-choice-empty { color: var(--muted); padding: 20px 10px; font-size: var(--form-font-size); }
+@media (prefers-reduced-motion: reduce) {
+  .request-picker-trigger > svg:last-child { transition: none; }
+}
 .answer-thinking { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .chat-main .answer-actions { flex-wrap: wrap; }
 .answer-model {
