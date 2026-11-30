@@ -1,97 +1,126 @@
-.resource-cover { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; overflow: hidden; background: #f3f5f7; border-bottom: 1px solid var(--line); }
-.resource-cover-image { background-color: #f7f8fa; background-image: linear-gradient(45deg,#e8ecf0 25%,transparent 25%),linear-gradient(-45deg,#e8ecf0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e8ecf0 75%),linear-gradient(-45deg,transparent 75%,#e8ecf0 75%); background-size: 16px 16px; background-position: 0 0,0 8px,8px -8px,-8px 0; }
+/* ===== 资源缩略图（资源库卡片与选择弹窗共用） ===== */
+.resource-cover { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; overflow: hidden; background: var(--surface-muted); border-bottom: 1px solid var(--line); }
+.resource-cover-image { background-color: var(--surface-muted); background-image: linear-gradient(45deg,var(--line) 25%,transparent 25%),linear-gradient(-45deg,var(--line) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,var(--line) 75%),linear-gradient(-45deg,transparent 75%,var(--line) 75%); background-size: 16px 16px; background-position: 0 0,0 8px,8px -8px,-8px 0; }
 .resource-cover img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.resource-cover-document { padding: 18px 18px 0; background: #eef1f5; }
-.resource-cover-document img { object-position: top; box-shadow: 0 1px 8px #17203315; }
+.resource-cover-document { padding: 18px 18px 0; background: var(--canvas); }
+.resource-cover-document img { object-position: top; box-shadow: var(--shadow-page); }
 .resource-cover-other { aspect-ratio: 1.65 !important; }
-.resource-cover-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #8e9aa9; width: 100%; height: 100%; min-height: 140px; }
-.resource-cover-placeholder span { font-size: 11px; font-weight: 600; color: #708196; }
-.resource-cover-document .resource-cover-placeholder { background: white; border: 1px solid #e0e5ec; border-bottom: 0; color: #7087a6; padding: 28px; }
+.resource-cover-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--muted); width: 100%; height: 100%; min-height: 140px; }
+.resource-cover-placeholder span { font-size: 11px; font-weight: 600; color: var(--muted); }
+.resource-cover-document .resource-cover-placeholder { background: var(--surface); border: 1px solid var(--line); border-bottom: 0; color: var(--muted); padding: 28px; }
 .resource-cover-compact { width: 46px; height: 54px; flex-shrink: 0; padding: 3px; border: 1px solid var(--line); border-radius: 4px; background-size: 8px 8px; }
 .resource-cover-compact .resource-cover-placeholder { min-height: 0; border: 0; padding: 0; }
-.modal:has(.resource-reader) { width: min(1180px, calc(100vw - 64px)); max-width: none; padding: 0; height: min(900px, calc(100dvh - 64px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; }
-.modal:has(.resource-reader) > div { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.modal:has(.resource-reader) .modal-heading { flex-shrink: 0; margin: 0; padding: 12px 20px; min-height: 60px; border-bottom: 1px solid var(--line); gap: 16px; }
-.modal:has(.resource-reader) .modal-heading h2 { font-size: 14px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.resource-reader { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.resource-reader-topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 20px; gap: 16px; min-height: 60px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--muted); }
-.resource-reader-topbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.resource-reader-topbar button { flex-shrink: 0; display: inline-flex; gap: 7px; align-items: center; min-height: 40px; font-size: 12px; }
-.resource-reader-tools { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; flex-shrink: 0; }
-.resource-reader-tools .icon-button { height: 40px; width: 40px; display: grid; place-items: center; }
-.resource-reader-tools i { height: 18px; border-left: 1px solid var(--line); margin: 0 6px; }
-.resource-page-count { min-width: 55px; text-align: center; }
-.resource-pdf-reader { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.resource-pdf-pages { position: relative; flex: 1; min-height: 0; overflow: auto; background: #edf0f4; padding: 24px; text-align: center; }
-.resource-pdf-pages canvas { display: block; margin: 0 auto; box-shadow: 0 2px 12px #14203316; background: white; max-width: none; }
-.resource-page-loading { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
-.resource-image-stage { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #eef1f5; padding: 24px; touch-action: none; }
+
+/* ===== 文件预览窗口：宽阅读窗口，顶部“文件名 + 类型大小”，操作分为视图与文件两组 ===== */
+.modal:has(.file-viewer) {
+  width: min(1180px, calc(100vw - 64px));
+  max-width: none;
+  padding: 0;
+  height: min(900px, calc(100dvh - 64px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--dialog-shadow);
+}
+.modal:has(.file-viewer) > div { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.modal:has(.file-viewer) .modal-heading { margin: 0; padding: 12px 16px 12px 20px; min-height: 64px; gap: 16px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.modal:has(.file-viewer) .modal-heading h2 { font-size: 14px; line-height: 1.5; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* 打开预览时焦点落在关闭按钮上，用柔和光圈代替粗描边。 */
+.modal:has(.file-viewer) .modal-heading .icon-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring-soft); color: var(--brand); }
+.file-viewer-header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.file-viewer-divider, .file-tool-divider { width: 1px; height: 20px; flex-shrink: 0; background: var(--line); }
+.file-tool-divider { margin: 0 4px; }
+.file-viewer-tools { display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.file-viewer-tools .icon-button { width: 32px; height: 32px; border-radius: 6px; color: var(--muted); }
+.file-viewer-tools .icon-button:hover:not(:disabled) { background: var(--surface-muted); color: var(--ink); }
+.file-viewer-tools .icon-button:disabled { opacity: .45; }
+.file-viewer-tools .icon-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.file-zoom { min-width: 38px; text-align: center; }
+.file-page-count { min-width: 46px; text-align: center; }
+.file-download { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 500; }
+.file-download:hover { background: var(--surface-muted); }
+.file-download:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.file-viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--canvas); }
+/* 原文件与解析文本是并列查看方式，次级操作条固定在头部下方，不遮挡正文。 */
+.file-viewer-info { display: flex; flex-shrink: 0; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.file-viewer-info .secondary { min-height: 32px; padding: 0 12px; font-size: 12.5px; }
+.file-viewer-info .secondary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* 阅读画布：图片与整页文档居中，单页内容按纸张呈现。 */
+.file-page-stage { flex: 1; min-height: 0; position: relative; overflow: auto; background: var(--canvas); padding: 24px; text-align: center; }
+.file-page-stage canvas { display: block; margin: 0 auto; box-shadow: var(--shadow-page); background: var(--surface); max-width: none; }
+.office-page-size { margin: 0 auto; position: relative; background: var(--surface); box-shadow: var(--shadow-page); }
+.office-page-size iframe { border: 0; display: block; position: absolute; top: 0; left: 0; background: var(--surface); }
+.file-page-loading { position: absolute; z-index: 1; top: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; white-space: nowrap; }
+.resource-image-stage { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--canvas); padding: 24px; touch-action: none; }
 .resource-image-stage img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: grab; user-select: none; }
+.file-viewer-reading { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
+.file-viewer-note { max-width: var(--reading-width); margin: 0 auto 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.resource-plain-text { max-width: var(--reading-width); margin: 0 auto; padding: 28px 32px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .resource-reader-empty { flex: 1; min-height: 200px; padding: 32px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; color: var(--muted); }
 .resource-reader-empty p { font-size: 13px; max-width: 400px; margin: 0; overflow-wrap: anywhere; }
-.resource-reader-error { padding: 32px; color: var(--danger); font-size: 13px; }
-.resource-plain-text { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 24px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; background: var(--surface-muted, #f5f7fa); }
-@media (max-width: 740px) { .modal:has(.resource-reader) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; } .resource-pdf-pages { padding: 16px; } .resource-reader-topbar { padding: 8px 14px; } .resource-reader-filename { display: none; } .resource-reader-tools { gap: 2px; } .resource-reader-tools .icon-button { width: 44px; height: 44px; } .resource-reader-tools i { margin: 0 2px; } }
-@media (prefers-reduced-motion: reduce) { .resource-reader .spin { animation: none; } }
-.modal:has(.file-viewer) { width: min(1180px, calc(100vw - 64px)); max-width: none; padding: 0; height: min(900px, calc(100dvh - 64px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 8px; }
-.modal:has(.file-viewer) > div { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.modal:has(.file-viewer) .modal-heading { margin: 0; padding: 14px 20px; min-height: 76px; gap: 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
-.modal:has(.file-viewer) .modal-heading h2 { flex: 1; min-width: 80px; font-size: 14px; line-height: 1.5; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.file-viewer-header-actions { display: flex; align-items: center; gap: 14px; }
-.file-viewer-tools { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.modal:has(.file-viewer) .icon-button { display: inline-flex; justify-content: center; align-items: center; width: 44px; height: 44px; flex-shrink: 0; }
-.modal:has(.file-viewer) .file-download { width: auto; gap: 8px; padding: 0 14px; border-radius: 6px; background: var(--surface-muted, #f1f5f9); font-size: 12px; }
-.file-zoom { min-width: 40px; text-align: center; }
-.file-page-count { min-width: 50px; text-align: center; }
-.file-viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.file-viewer-info { padding: 12px 20px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.file-page-stage { flex: 1; min-height: 0; position: relative; overflow: auto; background: #edf1f5; padding: 24px; text-align: center; }
-.file-page-stage canvas { display: block; margin: 0 auto; box-shadow: 0 2px 12px #14203316; background: white; max-width: none; }
-.office-page-size { margin: 0 auto; position: relative; background: white; box-shadow: 0 2px 12px #14203316; }
-.office-page-size iframe { border: 0; display: block; position: absolute; top: 0; left: 0; background: white; }
-.file-page-loading { position: absolute; z-index: 1; top: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; white-space: nowrap; }
+
+/* 无法打开与不支持的格式：窗口收为紧凑高度，避免整屏空白。 */
+.modal:has(.file-viewer-state) { height: auto; min-height: 300px; max-height: calc(100dvh - 64px); }
+.file-viewer-state { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 24px; text-align: center; }
+.file-viewer-state-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.file-viewer-state-title { color: var(--ink); font-size: 14px; font-weight: 600; }
+.file-viewer-state-copy { max-width: 420px; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.file-viewer-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+.file-viewer-state-actions .primary, .file-viewer-state-actions .secondary { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; }
 .file-download-error { margin: 0; padding: 10px 20px; font-size: 13px; color: var(--danger); }
-.file-viewer .secondary { min-height: 44px; }
-.modal:has(.file-viewer-unsupported) { height: auto; min-height: 300px; max-height: calc(100dvh - 64px); }
+
+/* 打开中：先给出与内容同尺寸的骨架，不出现空画面。 */
+.file-viewer-loading { flex: 1; min-height: 0; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 32px; }
+.file-viewer-skeleton { width: min(560px, 80%); height: min(340px, 45dvh); border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-page); animation: file-skeleton-pulse 1.6s ease-in-out infinite; }
+@keyframes file-skeleton-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.file-viewer-loading p { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12.5px; }
+
+/* ===== 对话内联图片与生成结果 ===== */
 .inline-file-image { width: 100%; min-width: 0; }
-.inline-image-open { padding: 0; display: block; border: 0; border-radius: 6px; background: transparent; width: 100%; overflow: hidden; cursor: zoom-in; }
+.inline-image-open { padding: 0; display: block; border: 0; border-radius: 8px; background: transparent; width: 100%; overflow: hidden; cursor: zoom-in; }
 .inline-image-open img { width: 100%; height: auto; max-height: 480px; object-fit: contain; display: block; }
-.inline-image-loading, .inline-image-failed { min-height: 180px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; font-size: 13px; color: var(--muted); background: var(--surface-muted, #f1f5f9); border-radius: 6px; padding: 20px; }
-:is(.message-file-image, .chat-sent-image) > .inline-file-image {
+.inline-image-loading, .inline-image-failed { min-height: 180px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; font-size: 13px; color: var(--muted); background: var(--surface-muted); border-radius: 8px; padding: 20px; }
+:is(.chat-sent-image) > .inline-file-image {
   aspect-ratio: 4 / 3;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
-  border-radius: 6px;
-  background: var(--surface-muted, #f1f5f9);
+  border-radius: 8px;
+  background: var(--surface-muted);
 }
-:is(.message-file-image, .chat-sent-image) > .inline-file-image > :is(.inline-image-loading, .inline-image-failed) {
+:is(.chat-sent-image) > .inline-file-image > :is(.inline-image-loading, .inline-image-failed) {
   min-height: 0;
   padding: 12px;
   text-align: center;
   overflow: auto;
 }
-:is(.message-file-image, .chat-sent-image) > .inline-file-image .inline-image-open img {
-  height: 100%;
-  max-height: none;
-}
+:is(.chat-sent-image) > .inline-file-image .inline-image-open img { height: 100%; max-height: none; }
+
 @media (max-width: 900px) {
-  .file-viewer-header-actions { gap: 2px; }
-  .modal:has(.file-viewer) .file-download { padding: 0; width: 44px; background: transparent; }
+  .file-viewer-header-actions { gap: 4px; }
+  .file-viewer-divider { display: none; }
   .file-download span { display: none; }
+  .file-download { width: 36px; padding: 0; justify-content: center; }
 }
 @media (max-width: 740px) {
   .modal:has(.file-viewer) { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
-  .modal:has(.file-viewer) .modal-heading { min-height: 64px; padding: 8px 12px; }
-  .modal:has(.file-viewer) .icon-button { width: 48px; height: 48px; }
-  .modal:has(.file-viewer) .file-download { width: 48px; }
+  .modal:has(.file-viewer) .modal-heading { min-height: 60px; padding: 8px 12px; gap: 8px; }
+  .modal:has(.file-viewer) .icon-button { width: 44px; height: 44px; }
   .file-viewer-tools { position: absolute; bottom: 0; left: 0; right: 0; min-height: 64px; padding: 8px 4px max(8px, env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); z-index: 1; }
   .file-viewer-tools:empty { display: none; }
   .modal:has(.file-viewer-tools:not(:empty)) .file-viewer { padding-bottom: 72px; }
-  .file-viewer-tools .icon-button { width: 48px; height: 48px; }
+  .file-viewer-tools .icon-button { width: 44px; height: 44px; }
   .file-viewer-tools .file-zoom { display: none; }
-  .file-page-stage { padding: 16px; }
-  .resource-image-stage { padding: 16px; }
-  .modal:has(.file-viewer-unsupported) { min-height: 100dvh; }
+  .file-page-stage, .resource-image-stage, .file-viewer-reading { padding: 16px; }
+  .resource-plain-text { padding: 20px; }
+  .file-viewer-state { padding: 32px 20px; }
+  .file-viewer-state-actions .primary, .file-viewer-state-actions .secondary { min-height: var(--form-touch-height); }
+  .modal:has(.file-viewer-state) { min-height: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .file-viewer .spin, .inline-file-image .spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .file-viewer .spin, .inline-file-image .spin { animation: none; }
+  .file-viewer-skeleton { animation: none; opacity: .8; }
+}

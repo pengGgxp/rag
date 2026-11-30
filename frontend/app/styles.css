@@ -61,6 +61,10 @@
   /* 嵌套在内容中的居中弹窗（如搜索对话）使用的轻遮罩与阴影。 */
   --overlay-soft: #0f172a29;
   --dialog-shadow: 0 24px 64px #17203324, 0 2px 8px #1720330d;
+  /* 阅读类弹窗（文件预览）：画布承载图片与整页文档，纸张是单页内容的底色。 */
+  --canvas: #eef1f5;
+  --shadow-page: 0 2px 12px #14203316;
+  --reading-width: 760px;
 }
 * {
   box-sizing: border-box;
@@ -1447,6 +1451,17 @@ tbody tr:hover {
 .modal-heading h2 {
   font-size: 15px;
   font-weight: 600;
+}
+/* 标题旁的次级信息（如文件类型与大小），只在需要解释主体的窗口使用。 */
+.modal-heading-text { display: grid; flex: 1 1 auto; min-width: 0; gap: 2px; }
+.modal-heading-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 .modal-form {
   padding: 24px;

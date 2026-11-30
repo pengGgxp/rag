@@ -18,6 +18,9 @@ type FileContextValue = ReturnType<typeof useResourceFilePreview> & {
 const FileContext = createContext<FileContextValue | null>(null);
 export const useMessageFiles = () => useContext(FileContext);
 
+const imagePattern = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
+const fileName = (path: string) => path.split("/").at(-1) || path;
+
 export function MessageFileProvider({ scope, children }: { scope: string; children: ReactNode }) {
   const preview = useResourceFilePreview(scope);
   const [images, setImages] = useState<Record<string, ImageTaskResult>>({});
@@ -38,26 +41,28 @@ export function MessageFiles({ events }: { events: ToolEvent[] }) {
     ...event, image_task: event.image_task
       ? latestImageTask(event.image_task, context.images[event.image_task.task_id]) : undefined,
   })));
-  return <>{files.length > 0 && <div className="message-files" role="group" aria-label="本轮文件">
-    {files.map(file => {
-      const name = file.path.split("/").at(-1) || file.path;
-      return file.availability === "missing" ? <span key={file.id} className="message-file unavailable" title={file.path}>
-        <FileText size={17} aria-hidden="true" /><span className="message-file-name">{name}</span><span>已不可用</span>
-      </span> : <div key={file.id} className={/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(name) ? "message-file-item message-file-image" : "message-file-item"}>
-        {/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(name) && <InlineFileImage file={{ type: "resource", id: file.id, name }}
-          scope={session.user.id} onOpen={element => {
-            const trigger = element.closest(".message-file-item")?.querySelector<HTMLElement>(".message-file");
-            void context.open(file.id, trigger || element);
-          }} />}
-        <div className="message-file-actions"><a className="message-file" href={file.url || `/resources?file=${encodeURIComponent(file.id)}`}
-        data-file-preview-trigger={`${listId}-${file.id}`}
-        title={file.path} aria-label={`查看文件：${file.path}`} aria-busy={context.busyId === file.id}
-        onClick={event => { if (plainLinkClick(event)) { event.preventDefault(); void context.open(file.id, event.currentTarget); } }}>
-        {context.busyId === file.id ? <Loader2 size={17} className="spin" aria-hidden="true" /> : <FileText size={17} aria-hidden="true" />}
-        <span className="message-file-name">{name}</span>
-      </a><Tooltip content={`下载 ${name}`}><button type="button" className="icon-button" aria-label={`下载 ${name}`} onClick={() => void downloadFile(`/resources/${file.id}/download`, name).catch(() => setDownloadError("下载失败，请重试"))}><Download size={17} /></button></Tooltip></div></div>;
-    })}
-  </div>}
+  const available = files.filter(file => file.availability !== "missing");
+  // 图片在消息里直接显示缩略内容，下载放在查看器；下方文件区只列其他文件，避免同一资源出现两个入口。
+  const images = available.filter(file => imagePattern.test(fileName(file.path)));
+  const documents = available.filter(file => !imagePattern.test(fileName(file.path)));
+  return <>
+    {images.length > 0 && <div className="message-image-results">
+      {images.map(file => <InlineFileImage key={file.id} file={{ type: "resource", id: file.id, name: fileName(file.path) }}
+        scope={session.user.id} onOpen={element => void context.open(file.id, element)} />)}
+    </div>}
+    {documents.length > 0 && <div className="message-files" role="group" aria-label="本轮文件">
+      {documents.map(file => {
+        const name = fileName(file.path);
+        return <div key={file.id} className="message-file-item">
+          <div className="message-file-actions"><a className="message-file" href={file.url || `/resources?file=${encodeURIComponent(file.id)}`}
+            data-file-preview-trigger={`${listId}-${file.id}`}
+            title={file.path} aria-label={`查看文件：${file.path}`} aria-busy={context.busyId === file.id}
+            onClick={event => { if (plainLinkClick(event)) { event.preventDefault(); void context.open(file.id, event.currentTarget); } }}>
+            {context.busyId === file.id ? <Loader2 size={17} className="spin" aria-hidden="true" /> : <FileText size={17} aria-hidden="true" />}
+            <span className="message-file-name">{name}</span>
+          </a><Tooltip content={`下载 ${name}`}><button type="button" className="icon-button" aria-label={`下载 ${name}`} onClick={() => void downloadFile(`/resources/${file.id}/download`, name).catch(() => setDownloadError("下载失败，请重试"))}><Download size={17} aria-hidden="true" /></button></Tooltip></div></div>;
+      })}
+    </div>}
     {context.error && <p className="message-file-error" role="alert">{context.error}</p>}
     {downloadError && <p className="message-file-error" role="alert">{downloadError}</p>}
   </>;

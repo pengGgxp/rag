@@ -26,6 +26,7 @@ export function Dialog({
   anchorAlign = "start",
   anchorMotion = "popover",
   headerActions,
+  subtitle,
   initialFocusSelector,
 }: {
   title: string;
@@ -42,6 +43,7 @@ export function Dialog({
   anchorAlign?: "start" | "end";
   anchorMotion?: "popover" | "menu";
   headerActions?: ReactNode;
+  subtitle?: ReactNode;
   initialFocusSelector?: string;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -186,7 +188,10 @@ export function Dialog({
             }
           >
             <div className={anchor ? "sr-only" : settingsWindow ? "settings-dialog-heading" : "modal-heading"}>
-              <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
+              {subtitle ? <div className="modal-heading-text">
+                <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
+                <p className="modal-heading-subtitle">{subtitle}</p>
+              </div> : <DialogPrimitive.Title>{title}</DialogPrimitive.Title>}
               {headerActions}
               {!anchor && closeButton}
             </div>
