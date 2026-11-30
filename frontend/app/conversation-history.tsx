@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Highlight, HighlightItem } from "@animate-ui/react/primitives/effects/highlight";
+import { spring } from "@animate-ui/react/utils/motion";
 import { Check, Loader2, MoreHorizontal, Pencil, Pin, Search, Trash2, X } from "lucide-react";
 import { request } from "./api";
 import { Modal } from "./modal";
@@ -43,14 +45,8 @@ export function ConversationHistory({ items, selected, onSelect, onRename, onDel
   cursor: string | null; onMore: () => void; busy: boolean; error: string; retry: () => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
-  const [menu, setMenu] = useState<string | null>(null);
-  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
-  useEffect(() => {
-    const close = () => setMenu(null);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
-  }, []);
+  const [menu, setMenu] = useState<{ item: HistoryItem; anchor: HTMLButtonElement } | null>(null);
+  const [highlightedAction, setHighlightedAction] = useState<string | null>("rename");
   return <>
     <Motion.button className="history-search-trigger" onClick={() => setSearchOpen(true)} {...springPress}>
       <Search size={15} /><span>搜索对话</span>
@@ -60,29 +56,34 @@ export function ConversationHistory({ items, selected, onSelect, onRename, onDel
         const rows = items.filter(item => group(item) === label);
         return rows.length ? <section key={label} aria-label={label}><h2 className="history-heading">{label}</h2>
           {rows.map(item => (
-            <div key={item.id} className={`conversation-item ${selected === item.id ? "selected" : ""}`}>
+            <div key={item.id} className={`conversation-item ${selected === item.id ? "selected" : ""} ${menu?.item.id === item.id ? "menu-open" : ""}`}>
               <button title={item.title} aria-current={selected === item.id ? "page" : undefined} onClick={() => onSelect(item.id)}>
                 <span>{item.title}</span>
                 {item.active_request_id
                   ? <span className="history-running" aria-label="正在回答" />
                   : <small className="history-time">{formatHistoryTime(item)}</small>}
               </button>
-              <details className="history-more" open={menu === item.id} onToggle={event => {
-                if (event.currentTarget.open) setMenu(item.id); else setMenu(value => value === item.id ? null : value);
-              }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }} onKeyDown={event => {
-                if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMenu(null); event.currentTarget.querySelector("summary")?.focus(); }
-              }}>
-                <summary aria-label={`管理对话 ${item.title}`} onClick={event => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  setMenuPosition({ top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 158)),
-                    left: Math.max(8, Math.min(rect.right - 164, window.innerWidth - 172)) });
-                }}><MoreHorizontal size={16} /></summary>
-                <div role="group" aria-label="对话操作" style={{ position: "fixed", ...menuPosition }}>
-                  <button onClick={() => { setMenu(null); onRename(item); }}><Pencil size={15} />重命名</button>
-                  <button onClick={() => { setMenu(null); onPin(item); }}><Pin size={15} />{item.pinned_at ? "取消置顶" : "置顶"}</button>
-                  <button className="history-delete" onClick={() => { setMenu(null); onDelete(item); }}><Trash2 size={15} />删除</button>
-                </div>
-              </details>
+              <div className={`history-more ${menu?.item.id === item.id ? "open" : ""}`}>
+                <Tooltip content="更多操作">
+                  <Motion.button
+                    type="button"
+                    id={`history-more-${item.id}`}
+                    className="history-more-trigger"
+                    aria-label={`管理对话 ${item.title}`}
+                    aria-haspopup="dialog"
+                    aria-expanded={menu?.item.id === item.id}
+                    onClick={event => {
+                      event.stopPropagation();
+                      const anchor = event.currentTarget;
+                      setHighlightedAction("rename");
+                      setMenu(current => current?.item.id === item.id ? null : { item, anchor });
+                    }}
+                    {...springPress}
+                  >
+                    <MoreHorizontal size={16} />
+                  </Motion.button>
+                </Tooltip>
+              </div>
             </div>
           ))}</section> : null;
       })}
@@ -91,6 +92,89 @@ export function ConversationHistory({ items, selected, onSelect, onRename, onDel
       {!busy && !error && !items.length && <p className="sidebar-empty">从一段新对话开始</p>}
       {cursor && <button className="history-load-more" disabled={busy} onClick={onMore}>加载更多</button>}
     </nav>
+    {menu && (
+      <Modal
+        title={`管理对话 ${menu.item.title}`}
+        anchor={menu.anchor}
+        anchorWidth={184}
+        anchorAlign="end"
+        anchorMotion="menu"
+        initialFocusSelector='[role="menuitem"]:not(:disabled)'
+        restoreFocusSelector={`#history-more-${menu.item.id}`}
+        onClose={() => setMenu(null)}
+      >
+        <Highlight
+          hover
+          controlledItems
+          value={highlightedAction}
+          onValueChange={setHighlightedAction}
+          transition={spring.highlight}
+          className="history-menu-highlight"
+        >
+          <div
+            className="history-action-menu"
+            role="menu"
+            aria-label={`对话操作 ${menu.item.title}`}
+            onKeyDown={event => {
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const entries = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+              if (!entries.length) return;
+              const index = entries.indexOf(document.activeElement as HTMLButtonElement);
+              const next = entries[
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? entries.length - 1
+                    : (index + (event.key === "ArrowUp" ? -1 : 1) + entries.length) % entries.length
+              ];
+              next?.focus();
+            }}
+          >
+            <HighlightItem value="rename" className="history-menu-item-slot">
+              <Motion.button
+                type="button"
+                role="menuitem"
+                className="history-menu-item"
+                onFocus={() => setHighlightedAction("rename")}
+                onClick={() => { const target = menu.item; setMenu(null); onRename(target); }}
+                {...springPress}
+              >
+                <Pencil size={15} aria-hidden="true" />
+                <span>重命名</span>
+              </Motion.button>
+            </HighlightItem>
+            <HighlightItem value="pin" className="history-menu-item-slot">
+              <Motion.button
+                type="button"
+                role="menuitem"
+                className="history-menu-item"
+                onFocus={() => setHighlightedAction("pin")}
+                onClick={() => { const target = menu.item; setMenu(null); onPin(target); }}
+                {...springPress}
+              >
+                <Pin size={15} aria-hidden="true" />
+                <span>{menu.item.pinned_at ? "取消置顶" : "置顶"}</span>
+              </Motion.button>
+            </HighlightItem>
+            <div className="history-menu-separator" role="separator" aria-hidden="true" />
+            <HighlightItem value="delete" className="history-menu-item-slot" activeClassName="history-menu-highlight-danger">
+              <Motion.button
+                type="button"
+                role="menuitem"
+                className="history-menu-item history-delete"
+                onFocus={() => setHighlightedAction("delete")}
+                onClick={() => { const target = menu.item; setMenu(null); onDelete(target); }}
+                {...springPress}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+                <span>删除</span>
+              </Motion.button>
+            </HighlightItem>
+          </div>
+        </Highlight>
+      </Modal>
+    )}
     {searchOpen && <ConversationSearch libraries={libraries} onClose={() => setSearchOpen(false)} onSelect={(id, message) => {
       setSearchOpen(false); onSelect(id, message);
     }} />}
