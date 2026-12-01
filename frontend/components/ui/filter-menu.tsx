@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useState } from "react";
+import { ReactNode, useId, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Dialog } from "./dialog";
 import { Motion, springPress } from "./motion";
@@ -36,6 +36,7 @@ export function FilterMenu({ label, value, options, onChange, icon, width = 200,
   width?: number;
   disabled?: boolean;
 }) {
+  const triggerId = useId();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState(value);
@@ -48,7 +49,7 @@ export function FilterMenu({ label, value, options, onChange, icon, width = 200,
   }
   return <>
     <Tooltip content={`${label}：${current.label}`}>
-      <Motion.button type="button" className={`filter-menu-trigger ${value ? "active" : ""}`}
+      <Motion.button type="button" id={triggerId} className={`filter-menu-trigger ${value ? "active" : ""}`}
         aria-label={`${label}：${current.label}`} aria-haspopup="dialog" aria-expanded={!!anchor} disabled={disabled}
         onClick={event => toggle(event.currentTarget)}
         onKeyDown={event => {
@@ -61,6 +62,7 @@ export function FilterMenu({ label, value, options, onChange, icon, width = 200,
       </Motion.button>
     </Tooltip>
     {anchor && <Dialog title={label} anchor={anchor} anchorMotion="menu" anchorWidth={width}
+      restoreFocusSelector={`[id="${triggerId}"]`}
       initialFocusSelector='[role="option"]:not(:disabled)' onClose={() => setAnchor(null)}>
       <SelectionHighlight value={hovered ?? key(focused)} onValueChange={setHovered}>
         <div className="filter-menu-options" role="listbox" aria-label={label}
