@@ -8,7 +8,7 @@ import { useAuth } from "./auth";
 import { RetrievalPanel } from "./retrieval-panel";
 import { useUiStore } from "./ui-store";
 import { WorkspaceNavigation, WorkspaceShell } from "./workspace-shell";
-import { KnowledgeNavigation } from "./knowledge-navigation";
+import { KnowledgeCatalogPanel, KnowledgeNavigation } from "./knowledge-navigation";
 import { WorkspaceHeader, WorkspaceSkeleton } from "./workspace-header";
 import { useDocumentUploads } from "./document-uploads";
 import { documentIssue, documentRetryLabel, viewFromParams, workspaceScreen } from "./workspace-types";
@@ -120,6 +120,15 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     router.replace(`/?${corrected.toString()}`, { scroll: false });
   }, [viewProp, screenProp, pathname, screen, requestedView, params, router]);
   const [librarySearch, setLibrarySearch] = useState("");
+  // 目录页的标签筛选与搜索叠加生效；切换路由后随目录页重新挂载而复位。
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const toggleTag = useCallback((tag: string) => {
+    const normalized = tag.trim();
+    if (!normalized) return;
+    setSelectedTags((current) => current.includes(normalized)
+      ? current.filter((item) => item !== normalized)
+      : [...current, normalized]);
+  }, []);
   const [documentSearch, setDocumentSearch] = useState("");
   const [trash, setTrash] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -460,12 +469,16 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
         : doc.status === docFilter)) &&
       doc.filename.toLowerCase().includes(documentSearch.toLowerCase()),
   );
-  const filteredLibraries = libraries.filter((item) =>
-    [item.name, item.description || "", ...item.tags]
+  const filteredLibraries = libraries.filter((item) => {
+    const matchesSearch = [item.name, item.description || "", ...item.tags]
       .join(" ")
       .toLowerCase()
-      .includes(librarySearch.toLowerCase()),
-  );
+      .includes(librarySearch.toLowerCase());
+    // 同一分面内的多个标签按「任一命中」处理：多选扩大而不是收窄目录结果。
+    const matchesTags = !selectedTags.length ||
+      item.tags.some((tag) => selectedTags.includes(tag.trim()));
+    return matchesSearch && matchesTags;
+  });
 
   return (
     <>
@@ -474,29 +487,40 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
         <ChatWorkspace libraries={libraries} conversationId={params.get("conversation")} />
       ) : <>
       <WorkspaceNavigation>
-        <KnowledgeNavigation
-          screen={screen}
-          view={view}
-          selected={selected}
-          libraries={libraries}
-          filteredLibraries={filteredLibraries}
-          activeDocumentCount={activeDocuments.length}
-          librarySearch={librarySearch}
-          libraryLoading={libraryLoading}
-          canEdit={canEdit}
-          onCatalog={() => {
-            router.push("/knowledge", { scroll: false });
-            setSidebarOpen(false);
-          }}
-          onViewChange={(nextView) => {
-            setSidebarOpen(false);
-            if (selectedId) router.push(`/knowledge/${selectedId}/${nextView}`, { scroll: false });
-            if (nextView === "settings") void refreshHealth();
-          }}
-          onLibrarySearchChange={setLibrarySearch}
-          onOpenLibrary={openLibrary}
-          onCreateLibrary={() => openModal("create")}
-        />
+        {screen === "catalog" ? (
+          <KnowledgeCatalogPanel
+            libraries={libraries}
+            selectedTags={selectedTags}
+            loading={libraryLoading}
+            onToggleTag={toggleTag}
+            onClearTags={() => setSelectedTags([])}
+            onPlaceholderCategory={(name) => setNotice({ text: `「${name}」分类待开放` })}
+          />
+        ) : (
+          <KnowledgeNavigation
+            screen={screen}
+            view={view}
+            selected={selected}
+            libraries={libraries}
+            filteredLibraries={filteredLibraries}
+            activeDocumentCount={activeDocuments.length}
+            librarySearch={librarySearch}
+            libraryLoading={libraryLoading}
+            canEdit={canEdit}
+            onCatalog={() => {
+              router.push("/knowledge", { scroll: false });
+              setSidebarOpen(false);
+            }}
+            onViewChange={(nextView) => {
+              setSidebarOpen(false);
+              if (selectedId) router.push(`/knowledge/${selectedId}/${nextView}`, { scroll: false });
+              if (nextView === "settings") void refreshHealth();
+            }}
+            onLibrarySearchChange={setLibrarySearch}
+            onOpenLibrary={openLibrary}
+            onCreateLibrary={() => openModal("create")}
+          />
+        )}
       </WorkspaceNavigation>
         <WorkspaceHeader title={screen === "catalog" ? "知识库" : selected?.name || "知识库"}
           context={screen === "knowledge" ? ({ documents: "文档", retrieval: "检索测试", settings: "配置" }[view]) : undefined}
@@ -525,8 +549,17 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
             transition={motionTransition.reveal}
           >
             <div className="catalog-toolbar">
-              <span>
-                全部知识库 <span className="count">{libraries.length}</span>
+              <span className="catalog-toolbar-summary">
+                全部知识库 <span className="count">{filteredLibraries.length}</span>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    className="catalog-filter-reset"
+                    onClick={() => setSelectedTags([])}
+                  >
+                    清除标签筛选
+                  </button>
+                )}
               </span>
               <label className="search-field">
                 <Search size={15} />
@@ -586,7 +619,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
               >
                 <BookOpen size={30} />
                 <h2>
-                  {librarySearch
+                  {librarySearch || selectedTags.length
                       ? "没有匹配的知识库"
                       : "暂无知识库"}
                 </h2>
@@ -995,9 +1028,9 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
           <Motion.div
             className={`toast ${notice.error ? "error" : ""}`}
             role={notice.error ? "alert" : "status"}
-            initial={{ opacity: 0, x: "-50%", y: 18, scale: 0.96 }}
-            animate={{ opacity: 1, x: "-50%", y: 0, scale: 1 }}
-            exit={{ opacity: 0, x: "-50%", y: 10, scale: 0.98 }}
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.98 }}
             transition={springToast}
           >
             {notice.error ? <CircleAlert size={17} /> : <Check size={17} />}

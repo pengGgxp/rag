@@ -3,12 +3,20 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "../components/ui/dialog";
-import { WorkspaceSidebar } from "./workspace-sidebar";
+import { WorkspaceSidebar, type WorkspaceContextPane } from "./workspace-sidebar";
 import { useUiStore } from "./ui-store";
 import type { WorkspaceScreen } from "./workspace-types";
 import { usePathname } from "next/navigation";
 import { SiteAnnouncementProvider } from "./site-announcement";
 import { SuggestionProvider } from "./suggestion";
+
+// 面板由壳体按 screen 显式声明：只有声明上下文面板的页面才多出一列。
+// 知识库目录（catalog）用面板承载分类与标签筛选；我的资源、扩展与收银台没有局部上下文，只保留图标导轨，主区占满。
+const CONTEXT_PANES: Partial<Record<WorkspaceScreen, WorkspaceContextPane>> = {
+  chat: { label: "最近对话", heading: "最近对话" },
+  catalog: { label: "浏览知识库", heading: "浏览知识库" },
+  knowledge: { label: "知识库导航" },
+};
 
 const NavigationSlot = createContext<HTMLDivElement | null>(null);
 type InspectorMode = "text" | "preview";
@@ -49,6 +57,7 @@ export function WorkspaceShell({
 }) {
   const sidebarOpen = useUiStore((state) => state.sidebarOpen);
   const setSidebarOpen = useUiStore((state) => state.setSidebarOpen);
+  const pane = CONTEXT_PANES[screen];
   const [mobile, setMobile] = useState(false);
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [inspectorTarget, setInspectorTarget] = useState<HTMLDivElement | null>(null);
@@ -83,7 +92,8 @@ export function WorkspaceShell({
   }, []);
   function inspectorWidthMaximum() {
     if (typeof window === "undefined") return 900;
-    const sidebar = document.querySelector<HTMLElement>(".chat-workspace-sidebar");
+    // 侧栏宽度 = 导轨（56）+ 上下文面板（256），即 --chat-sidebar-width 的桌面值。
+    const sidebar = document.querySelector<HTMLElement>(".workspace-sidebar");
     const sidebarWidth = sidebar?.getBoundingClientRect().width ?? 312;
     return Math.round(Math.max(320, Math.min(window.innerWidth * 0.55, window.innerWidth - sidebarWidth - 420)));
   }
@@ -133,9 +143,8 @@ export function WorkspaceShell({
     if (event.key === "Home") saveInspectorWidth(320);
     if (event.key === "End") saveInspectorWidth(clampInspectorWidth(window.innerWidth));
   }
-  const navigation = <WorkspaceSidebar screen={screen} onNavigate={() => setSidebarOpen(false)}>
-    <div className="workspace-context-navigation" ref={setTarget} />
-  </WorkspaceSidebar>;
+  const navigation = <WorkspaceSidebar screen={screen} pane={pane} onNavigate={() => setSidebarOpen(false)}
+    navigationTargetRef={pane ? setTarget : undefined} />;
   return <SiteAnnouncementProvider><SuggestionProvider>
     <NavigationSlot.Provider value={target}>
       <InspectorSlot.Provider value={{
@@ -147,10 +156,9 @@ export function WorkspaceShell({
         setOpen: setInspectorOpen,
         setMode: changeInspectorMode,
       }}>
-        <div className={`workspace${screen === "chat" ? " workspace-chat" : ""}${screen === "chat" && inspectorOpen && !compactInspector ? " workspace-chat-inspector-open" : ""}`}
+        <div className={`workspace${pane ? " workspace-with-context-pane" : ""}${screen === "chat" ? " workspace-chat" : ""}${screen === "chat" && inspectorOpen && !compactInspector ? " workspace-chat-inspector-open" : ""}`}
           style={screen === "chat" ? { "--chat-inspector-width": `${inspectorWidth}px` } as CSSProperties : undefined}>
-          {!mobile && <aside className={`sidebar${screen === "chat" ? " chat-workspace-sidebar" : ""}`}
-            aria-label="工作空间导航">{navigation}</aside>}
+          {!mobile && navigation}
           <main className="main">{children}</main>
           {screen === "chat" && !compactInspector && (
             <aside className="workspace-inspector-host" aria-label="对话详情" hidden={!inspectorOpen}>
@@ -171,8 +179,7 @@ export function WorkspaceShell({
         )}
         {mobile && sidebarOpen && <Dialog title="工作空间导航" sidePanel
           onClose={() => setSidebarOpen(false)} restoreFocusSelector="[data-workspace-menu]">
-          <aside className={`sidebar${screen === "chat" ? " chat-workspace-sidebar" : ""}`}
-            aria-label="工作空间导航">{navigation}</aside>
+          {navigation}
         </Dialog>}
       </InspectorSlot.Provider>
     </NavigationSlot.Provider>
