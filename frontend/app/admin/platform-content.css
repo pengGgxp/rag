@@ -1,6 +1,6 @@
 .managed-list { border-top: 1px solid var(--line); }
 .suggestion-row { width: 100%; text-align: left; background: transparent; border: 0; border-radius: 0; font: inherit; cursor: pointer; }
-.suggestion-notice { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 10px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--selection-shadow); z-index: 60; }
+.suggestion-notice { position: fixed; bottom: 24px; left: 0; right: 0; margin: 0 auto; width: max-content; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 10px 16px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--selection-shadow); z-index: 60; }
 .managed-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 170px; gap: 20px; align-items: center; padding: 20px 4px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
 .managed-row:hover { background: var(--surface-muted); }
 .managed-main { min-width: 0; }
@@ -59,4 +59,39 @@
   .managed-row time { grid-column: 1 / -1; }
   .managed-actions button, .suggestion-form select, .suggestion-form button { min-height: 44px; }
   .skill-content-tabs button { flex: 1; }
+}
+
+/* 意见反馈：反馈类型改为分段选择，不再使用原生下拉；放弃确认使用中性表面。 */
+.suggestion-field { display: grid; gap: 8px; }
+.suggestion-label { font-size: var(--form-label-size); font-weight: 500; color: var(--ink); }
+.suggestion-segments { display: flex; flex-wrap: wrap; gap: 6px; }
+.suggestion-segment {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.suggestion-segment:hover:not(:disabled) { background: var(--surface-muted); color: var(--ink); }
+.suggestion-segment.active { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand); }
+.suggestion-segment:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus-ring-soft); }
+.suggestion-segment:disabled { opacity: .6; cursor: not-allowed; }
+.confirm-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 12.5px;
+}
+.confirm-inline > span { flex: 1 1 160px; min-width: 0; color: var(--ink); }
+@media (max-width: 700px) {
+  .suggestion-segment { min-height: var(--form-touch-height); }
+  .confirm-inline .secondary, .confirm-inline .button-danger { min-height: var(--form-touch-height); }
 }

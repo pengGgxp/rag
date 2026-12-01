@@ -5,6 +5,8 @@ import { ExternalLink, FolderOpen, Loader2, Monitor, RefreshCw, X } from "lucide
 import Link from "next/link";
 import { request } from "./api";
 import { Tooltip } from "../components/ui/tooltip";
+import { Motion } from "../components/ui/motion";
+import { transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { useCloudComputer } from "./cloud-computer-context";
 import { previewReady } from "./cloud-computer-state";
 import { CloudStatusError, EndCloudComputer } from "./cloud-computer";
@@ -95,7 +97,8 @@ export function PreviewSurface({ id, standalone = false, onClose }: {
         {!frameLoaded && <div className="cloud-preview-loading" role="status"><Loader2 size={20} className="spin" />正在打开预览</div>}
         <iframe key={url} src={url} title={title} referrerPolicy="no-referrer"
           sandbox="allow-scripts allow-forms allow-same-origin allow-downloads" onLoad={() => setFrameLoaded(true)} />
-      </> : <div className="cloud-preview-empty" role="status"><Monitor size={28} /><p>{previewError || summary}</p>
+      </> : <div className="cloud-preview-empty" role="status"><Monitor size={28} /><Motion.p key={previewError || summary}
+        initial={{ opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }} transition={motionTransition.fade}>{previewError || summary}</Motion.p>
         {computer?.stop_reason_text && <p className="cloud-preview-stop-reason">{computer.stop_reason_text}</p>}
         {ended
           && <Link className="cloud-files-link" href="/resources"><FolderOpen size={15} />查看文件</Link>}

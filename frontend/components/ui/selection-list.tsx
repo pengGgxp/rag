@@ -64,20 +64,21 @@ export function SelectionHighlightItem({ value, disabled, children }: {
 }
 
 /**
- * 在可聚焦的 `role="option"` 条目之间移动焦点，支持方向键循环与 Home/End。
+ * 在可聚焦的条目之间移动焦点，支持方向键循环与 Home/End。
  *
- * 用于焦点进入列表的锚定选择（模型、思考设置、搜索筛选）；输入补全的焦点留在输入框，
- * 由各自的 `keyDown` 句柄维护当前项，不使用本函数。
+ * 用于焦点进入列表的锚定选择（模型、思考设置、搜索筛选）与锚定菜单（账号菜单）；
+ * 输入补全的焦点留在输入框，由各自的 `keyDown` 句柄维护当前项，不使用本函数。
  *
  * Args:
- *   event: 列表容器上的键盘事件。
+ *   event: 列表或菜单容器上的键盘事件。
+ *   selector: 参与循环的条目选择器，默认是列表选项；菜单传 `[role="menuitem"]:not(:disabled)`。
  *
  * Returns:
  *   已处理按键时返回 `true`。
  */
-export function moveSelectionFocus(event: KeyboardEvent<HTMLElement>) {
+export function moveSelectionFocus(event: KeyboardEvent<HTMLElement>, selector = '[role="option"]:not(:disabled)') {
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return false;
-  const options = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled)'));
+  const options = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(selector));
   if (!options.length) return false;
   event.preventDefault();
   const current = options.findIndex(item => item === document.activeElement);

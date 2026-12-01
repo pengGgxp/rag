@@ -11,6 +11,8 @@ import { Tooltip } from "../components/ui/tooltip";
 import { ResourceNotice } from "./resource-notice";
 import { ResourcePreview, ResourceThumbnail } from "./resource-preview";
 import { useResourceFilePreview } from "./resource-file-link";
+import { FilterMenu } from "../components/ui/filter-menu";
+import { Motion, springChoice } from "../components/ui/motion";
 import { workspaceFileId } from "./workspace-file-link";
 import "./resource-library.css";
 
@@ -287,7 +289,8 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
 
   const grid = !select && view === "grid";
   const search = <label className="resource-search"><Search size={16} aria-hidden="true" /><input aria-label="搜索资源" placeholder="搜索资源" value={query} onChange={event => setQuery(event.target.value)} />{query && <button type="button" className="icon-button" aria-label="清除搜索" onClick={() => setQuery("")}><X size={15} /></button>}</label>;
-  const sourceFilter = <select aria-label="来源" value={source} onChange={event => setSource(event.target.value)}><option value="">全部来源</option>{Object.entries(sources).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>;
+  const sourceFilter = <FilterMenu label="来源" value={source} onChange={setSource} width={180}
+    options={[{ value: "", label: "全部来源" }, ...Object.entries(sources).map(([value, label]) => ({ value, label }))]} />;
   return <div className={`resource-library ${select ? "resource-picker-v2" : "workspace-explorer"}`} onClick={() => setMenu(null)}>
     {!select && <div className="workspace-address-bar">
       <Tooltip content="返回上级（Alt + ↑）"><button type="button" className="icon-button" aria-label="返回上级" disabled={!path || busy} onClick={() => { setPath(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""); setQuery(""); }}><ArrowUp size={18} /></button></Tooltip>
@@ -319,7 +322,8 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
         </div>
       </>}
       <div className="resource-toolbar-tail">
-        {!select && <>{sourceFilter}<select aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="name">按名称</option><option value="type">按类型</option><option value="updated_at">按修改时间</option></select>
+        {!select && <>{sourceFilter}<FilterMenu label="排序" value={sort} onChange={value => setSort(value as typeof sort)} width={160}
+          options={[{ value: "name", label: "按名称" }, { value: "type", label: "按类型" }, { value: "updated_at", label: "按修改时间" }]} />
           <div className="resource-view-switch" role="group" aria-label="浏览方式">{(["grid", "list"] as const).map(mode => <Tooltip content={mode === "grid" ? "卡片" : "列表"} key={mode}><button type="button" aria-label={mode === "grid" ? "卡片" : "列表"} aria-pressed={view === mode} onClick={() => { setView(mode); try { localStorage.setItem(`resource-view:${session.user.id}`, mode); } catch {} }}>{mode === "grid" ? <LayoutGrid size={17} /> : <List size={18} />}</button></Tooltip>)}</div>
         </>}
         <Tooltip content="刷新"><button type="button" className="icon-button" aria-label="刷新资源" disabled={loading || busy} onClick={() => void load()}><RefreshCw size={17} className={loading ? "spin" : undefined} /></button></Tooltip>
@@ -333,7 +337,15 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       {loading ? Array.from({ length: grid ? 8 : 4 }, (_, index) => <div key={index} className={`resource-skeleton ${grid ? "" : "resource-skeleton-row"}`} aria-hidden="true" />) : !items.length ? <div className="resource-browser-empty"><FolderOpen size={36} strokeWidth={1.3} /><h2>{query || source ? "没有找到内容" : "此文件夹为空"}</h2><p>{query || source ? "试试其他关键词或清除筛选" : canWrite ? "新建文件夹或上传文件开始整理" : "此文件夹还没有内容"}</p></div> : items.map(item => {
         const active = selected.has(item.path), editing = inlineEdit?.path === item.path;
         const updated = item.updated_at ? new Date(item.updated_at).toLocaleDateString("zh-CN", { month: "short", day: "numeric" }) : "—";
-        return <article key={item.path} role="option" aria-selected={active} tabIndex={0} aria-label={item.name} draggable={canWrite && !editing} className={`resource-item ${grid ? "resource-card" : "resource-row"} ${active ? "resource-item-selected" : ""} ${item.kind === "directory" ? "resource-directory" : ""}`} onKeyDown={event => { if (event.key === " " && event.target === event.currentTarget) { event.preventDefault(); selectItem(item, event); } }} onClick={event => itemClick(item, event)} onDoubleClick={() => void open(item)} onContextMenu={event => { event.preventDefault(); if (!active) setSelected(new Set([item.path])); anchorRef.current = item.path; setMenu({ x: event.clientX, y: event.clientY, item }); }} onPointerDown={event => itemPointerDown(item, event)} onPointerMove={itemPointerMove} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onDragStart={event => { event.dataTransfer.setData("application/x-rag-paths", JSON.stringify(active ? [...selected] : [item.path])); event.dataTransfer.effectAllowed = "move"; }} onDragOver={event => item.kind === "directory" && event.preventDefault()} onDrop={event => { if (item.kind === "directory") { event.preventDefault(); try { const paths: string[] = JSON.parse(event.dataTransfer.getData("application/x-rag-paths") || "[]"); if (paths.length) void transfer(paths, item.path, "cut", Object.fromEntries(items.filter(value => paths.includes(value.path) && value.revision).map(value => [value.path, value.revision!]))); } catch { setError("请选择资源后拖动"); } } }}>
+        const rowClass = `resource-item ${grid ? "resource-card" : "resource-row"} ${active ? "resource-item-selected" : ""} ${item.kind === "directory" ? "resource-directory" : ""}`;
+        const rowHandlers = {
+          onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+            if (event.key === " " && event.target === event.currentTarget) { event.preventDefault(); selectItem(item, event); }
+          },
+          onClick: (event: React.MouseEvent<HTMLElement>) => itemClick(item, event),
+          onDoubleClick: () => void open(item),
+        };
+        const content = <>
           {grid && active && <span className="resource-selection-check" aria-label="已选中"><Check size={14} /></span>}
           <div className="resource-item-open"><span className="workspace-file-icon" aria-hidden="true">{item.kind === "directory" ? <Folder size={grid ? 44 : 20} strokeWidth={1.4} /> : <ResourceThumbnail item={item} scope={scope} compact={!grid} />}</span>
             <div className="resource-item-copy"><span className="resource-item-name" title={item.path}>{editing ? <input ref={inlineInput} className="resource-inline-input" aria-label={inlineEdit.creating ? "输入新项目名称" : `重命名 ${item.name}`} autoFocus value={inlineEdit.value} onChange={event => setInlineEdit({ ...inlineEdit, value: event.target.value })} onClick={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.nativeEvent.isComposing) return; if (event.key === "Enter") { event.preventDefault(); void saveInlineEdit(); } if (event.key === "Escape") { event.preventDefault(); void cancelInlineEdit(); } }} /> : item.name}</span>
@@ -343,7 +355,17 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
           </div>
           {!grid && !select && <><span className="resource-list-type">{itemType(item)}</span><span className="resource-list-path" title={item.path}>{item.path}</span><span className="resource-list-size">{item.kind === "directory" ? "—" : bytes(item.size_bytes)}</span><time className="resource-list-date" dateTime={item.updated_at}>{updated}</time></>}
           {!select && <div className="resource-item-bottom">{grid && <time dateTime={item.updated_at}>{updated}</time>}<div className="resource-item-actions"><Tooltip content="更多操作"><button type="button" className="icon-button" aria-label={`更多操作 ${item.name}`} onClick={event => { event.stopPropagation(); if (!active) setSelected(new Set([item.path])); setMenu({ x: event.clientX, y: event.clientY, item }); }}><MoreVertical size={16} /></button></Tooltip></div></div>}
-        </article>;
+        </>;
+        return select
+          ? <Motion.div key={item.path} role="option" aria-selected={active} tabIndex={0} aria-label={item.name}
+              className={rowClass} {...rowHandlers} {...springChoice}>{content}</Motion.div>
+          : <article key={item.path} role="option" aria-selected={active} tabIndex={0} aria-label={item.name} draggable={canWrite && !editing}
+              className={rowClass} {...rowHandlers}
+              onContextMenu={event => { event.preventDefault(); if (!active) setSelected(new Set([item.path])); anchorRef.current = item.path; setMenu({ x: event.clientX, y: event.clientY, item }); }}
+              onPointerDown={event => itemPointerDown(item, event)} onPointerMove={itemPointerMove} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress}
+              onDragStart={event => { event.dataTransfer.setData("application/x-rag-paths", JSON.stringify(active ? [...selected] : [item.path])); event.dataTransfer.effectAllowed = "move"; }}
+              onDragOver={event => item.kind === "directory" && event.preventDefault()}
+              onDrop={event => { if (item.kind === "directory") { event.preventDefault(); try { const paths: string[] = JSON.parse(event.dataTransfer.getData("application/x-rag-paths") || "[]"); if (paths.length) void transfer(paths, item.path, "cut", Object.fromEntries(items.filter(value => paths.includes(value.path) && value.revision).map(value => [value.path, value.revision!]))); } catch { setError("请选择资源后拖动"); } } }}>{content}</article>;
       })}
     </section>
     {!select && <div className="workspace-file-status" role="status"><span>{loading ? "正在加载…" : `${total} 个项目${hasMore ? ` · 已加载 ${items.length}` : ""}`}</span>{selected.size > 0 && <span>已选中 {selected.size} 项</span>}{!canWrite && <span>只读</span>}{quota && <span className="workspace-file-capacity">已用 {bytes(quota.used_bytes)} / {bytes(quota.limit_bytes)}</span>}</div>}

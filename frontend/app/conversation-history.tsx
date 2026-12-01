@@ -1,14 +1,15 @@
 "use client";
 
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Highlight, HighlightItem } from "@animate-ui/react/primitives/effects/highlight";
 import { spring } from "@animate-ui/react/utils/motion";
-import { CalendarDays, Check, ChevronDown, Library, Loader2, MoreHorizontal, Paperclip, Pencil, Pin, Search, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, Library, Loader2, MoreHorizontal, Paperclip, Pencil, Pin, Search, Trash2, X } from "lucide-react";
 import { request } from "./api";
 import { Modal } from "./modal";
 import { Tooltip } from "../components/ui/tooltip";
 import { Motion, springPress } from "../components/ui/motion";
-import { SelectionHighlight, SelectionHighlightItem, moveSelectionFocus } from "../components/ui/selection-list";
+import { SelectionHighlight, SelectionHighlightItem } from "../components/ui/selection-list";
+import { FilterMenu } from "../components/ui/filter-menu";
 import "./conversation-management.css";
 
 export type HistoryItem = {
@@ -238,11 +239,11 @@ function ConversationSearch({ libraries, onSelect, onClose }: {
       aria-controls="conversation-search-results" aria-activedescendant={page.items[active] ? `search-${page.items[active].id}` : undefined} />
       {busy && <Loader2 size={16} className="spin" aria-label="正在搜索" />}</label>
     <div className="conversation-search-filters" role="group" aria-label="筛选条件">
-      <SearchFilterMenu label="时间范围" icon={<CalendarDays size={14} aria-hidden="true" />} value={period}
+      <FilterMenu label="时间范围" icon={<CalendarDays size={14} aria-hidden="true" />} value={period}
         options={periodOptions} width={180} onChange={setPeriod} />
-      <SearchFilterMenu label="知识库" icon={<Library size={14} aria-hidden="true" />} value={library}
+      <FilterMenu label="知识库" icon={<Library size={14} aria-hidden="true" />} value={library}
         options={libraryOptions} width={240} onChange={setLibrary} />
-      <Motion.button type="button" className="search-filter-chip" aria-pressed={attachments}
+      <Motion.button type="button" className="filter-menu-trigger" aria-pressed={attachments}
         onClick={() => setAttachments(value => !value)} {...springPress}>
         <Paperclip size={14} aria-hidden="true" /><span>包含附件</span>{attachments && <Check size={14} aria-hidden="true" />}
       </Motion.button>
@@ -265,65 +266,6 @@ function ConversationSearch({ libraries, onSelect, onClose }: {
   </div></Modal>;
 }
 
-type FilterOption = { value: string; label: string };
-
-/**
- * 搜索弹窗内的单选筛选（时间范围、知识库）。
- *
- * 复用现有 Dialog 的 anchor 模式渲染为嵌套锚定列表：定位、外部点击、Escape 只关闭当前层
- * 及焦点返回触发按钮都沿用 Radix 行为；列表沿用模型选择器的 `listbox` 结构、方向键/Home/End
- * 导航和滑动高亮。本组件只负责展示当前筛选和回传新值，不发起搜索请求。
- *
- * Args:
- *   label: 筛选名称，用于触发按钮与列表的可访问名称。
- *   icon: 触发按钮前的 Lucide 图标。
- *   value: 当前值，空字符串表示不筛选。
- *   options: 可选项，首项为“全部”。
- *   width: 浮层宽度，Dialog 会按视口收窄。
- *   onChange: 选择新值后回调。
- */
-function SearchFilterMenu({ label, icon, value, options, width, onChange }: {
-  label: string; icon: ReactNode; value: string; options: FilterOption[]; width: number; onChange: (value: string) => void;
-}) {
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [hovered, setHovered] = useState<string | null>(null);
-  const [focused, setFocused] = useState(value);
-  const current = options.find(item => item.value === value) ?? options[0];
-  const key = (next: string) => `filter:${next || "all"}`;
-  function toggle(target: HTMLButtonElement) {
-    setHovered(null);
-    setFocused(value);
-    setAnchor(open => open ? null : target);
-  }
-  return <>
-    <Tooltip content={`${label}：${current.label}`}>
-      <Motion.button type="button" className={`search-filter-chip ${value ? "active" : ""}`}
-        aria-label={`${label}：${current.label}`} aria-haspopup="dialog" aria-expanded={!!anchor}
-        onClick={event => toggle(event.currentTarget)}
-        onKeyDown={event => {
-          if (event.key !== "ArrowDown" || anchor) return;
-          event.preventDefault(); toggle(event.currentTarget);
-        }}
-        {...springPress}>
-        {icon}<span>{current.label}</span><ChevronDown size={13} aria-hidden="true" />
-      </Motion.button>
-    </Tooltip>
-    {anchor && <Modal title={label} anchor={anchor} anchorMotion="menu" anchorWidth={width} onClose={() => setAnchor(null)}>
-      <SelectionHighlight value={hovered ?? key(focused)} onValueChange={setHovered}>
-        <div className="search-filter-options" role="listbox" aria-label={label}
-          onKeyDown={event => { if (moveSelectionFocus(event)) setHovered(null); }}>
-          {options.map(item => <SelectionHighlightItem key={key(item.value)} value={key(item.value)}>
-            <button type="button" role="option" aria-selected={item.value === value} tabIndex={item.value === value ? 0 : -1}
-              title={item.label} onFocus={() => setFocused(item.value)}
-              onClick={() => { onChange(item.value); setAnchor(null); }}>
-              <span>{item.label}</span>{item.value === value && <Check size={14} aria-hidden="true" />}
-            </button>
-          </SelectionHighlightItem>)}
-        </div>
-      </SelectionHighlight>
-    </Modal>}
-  </>;
-}
 
 export function InlineConversationTitle({ title, busy, error, value, editing, onStart, onChange, onSave, onCancel }: {
   title: string; busy: boolean; error: string; value: string; editing: boolean;

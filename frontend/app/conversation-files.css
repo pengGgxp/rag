@@ -29,7 +29,15 @@
 .message-file-actions { display: flex; align-items: center; gap: 4px; }
 .message-file-actions .message-file { flex: 1; }
 .message-file-actions > .icon-button { width: 44px; height: 44px; flex-shrink: 0; display: grid; place-items: center; }
-.message-file-image { grid-column: 1 / -1; width: min(100%, 460px); margin-bottom: 8px; }
-.message-file-image .message-file { background: transparent; border: 0; padding-left: 0; }
+
+/* 生成或产出的图片在消息里直接显示；点开进入统一查看器，下载在查看器内，不再重复列出文件入口。 */
+.message-image-results { display: grid; gap: 10px; max-width: min(100%, 460px); margin: 20px 0 12px; }
+.message-image-results .inline-image-open { border: 1px solid var(--line); background: var(--surface-muted); }
+.message-image-results .inline-image-open:hover { border-color: var(--border-strong); }
+.message-image-results .inline-image-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
 @media (max-width: 1000px) { .message-files { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 540px) { .message-files { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 540px) {
+  .message-files { grid-template-columns: minmax(0, 1fr); }
+  .message-image-results { max-width: 100%; }
+}
