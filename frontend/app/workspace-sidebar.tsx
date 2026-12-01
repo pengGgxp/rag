@@ -14,7 +14,7 @@ import { Tooltip } from "../components/ui/tooltip";
 
 const destinations = [
   { mode: "chat", href: "/?chat=1", label: "知识问答", icon: MessageSquare },
-  { mode: "catalog", href: "/?catalog=1", label: "知识库", icon: BookOpen },
+  { mode: "catalog", href: "/knowledge", label: "知识库", icon: BookOpen },
   { mode: "files", href: "/resources", label: "我的资源", icon: Files },
   { mode: "extensions", href: "/extensions", label: "扩展", icon: Puzzle },
 ] as const;

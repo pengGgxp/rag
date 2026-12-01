@@ -65,7 +65,7 @@ function SavedDocumentResult({ initial, onUpdate, showStatus }: { initial: Saved
     return () => { disposed = true; if (timer) clearTimeout(timer); observer.disconnect(); document.removeEventListener("visibilitychange", resume); };
   }, [initial.save_id, onUpdate]);
   return <div ref={element} className="activity-file-downloads">
-    <Link className="activity-file-download" href={`/?library=${encodeURIComponent(value.knowledge_base_id)}&view=documents&document=${encodeURIComponent(value.document_id)}`}>
+    <Link className="activity-file-download" href={`/knowledge/${encodeURIComponent(value.knowledge_base_id)}/documents?document=${encodeURIComponent(value.document_id)}`}>
       <FileText size={15} aria-hidden="true" /><span>{value.filename}</span>
     </Link>
     {(error || showStatus) && <span className="activity-step-summary" role="status">{error || value.summary}</span>}
@@ -160,7 +160,7 @@ export function ConversationActivity({ items, finished, detailRoot, turnFinished
     {imageTasks.map(image => <ImageTaskActivity key={image.task_id} initial={image} onUpdate={updateImage}
       showStatus={false} showFiles={false} showCancel={false} />)}
     {items.filter(item => item.knowledge_base && item.status === "completed").map(item => <div className="activity-file-downloads" key={item.id}>
-      <Link className="activity-file-download" href={`/?library=${encodeURIComponent(item.knowledge_base!.id)}&view=documents`}>
+      <Link className="activity-file-download" href={`/knowledge/${encodeURIComponent(item.knowledge_base!.id)}/documents`}>
         <ExternalLink size={15} aria-hidden="true" /><span>打开知识库 · {item.knowledge_base!.name}</span>
       </Link>
     </div>)}

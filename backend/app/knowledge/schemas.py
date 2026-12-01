@@ -114,6 +114,7 @@ class DocumentRead(BaseModel):
     failure: DocumentFailureRead | None = None
     parser_name: str | None = None
     created_at: datetime
+    updated_at: datetime
     job: JobRead | None = None
 
 

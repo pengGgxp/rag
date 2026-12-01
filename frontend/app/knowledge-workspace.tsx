@@ -11,7 +11,8 @@ import { WorkspaceNavigation, WorkspaceShell } from "./workspace-shell";
 import { KnowledgeNavigation } from "./knowledge-navigation";
 import { WorkspaceHeader, WorkspaceSkeleton } from "./workspace-header";
 import { useDocumentUploads } from "./document-uploads";
-import { documentIssue, documentRetryLabel, workspaceScreen } from "./workspace-types";
+import { documentIssue, documentRetryLabel, viewFromParams, workspaceScreen } from "./workspace-types";
+import { bytes as formatBytes } from "./storage-types";
 import type {
   Health,
   KnowledgeBase,
@@ -22,7 +23,9 @@ import type {
 } from "./workspace-types";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence } from "motion/react";
-import { Motion } from "../components/ui/motion";
+import { Motion, springPress, springToast } from "../components/ui/motion";
+import { transition as motionTransition } from "@animate-ui/react/utils/motion";
+import { FilterMenu } from "../components/ui/filter-menu";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -62,16 +65,18 @@ const LIBRARY_STATUS: Record<string, string> = {
   archived: "已归档",
 };
 
-function sizeLabel(bytes: number) {
-  return bytes < 1024 * 1024
-    ? `${Math.max(1, Math.ceil(bytes / 1024))} KB`
-    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
 function extension(filename: string) {
   return filename.split(".").pop()?.toUpperCase() ?? "FILE";
 }
 
-export default function KnowledgeWorkspace() {
+export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: viewProp, screen: screenProp }: {
+  /** 路径段给出的知识库 ID；未提供时兼容旧的 `?library=` 参数。 */
+  libraryId?: string;
+  /** 路径段给出的分区；未提供时兼容旧的 `?view=` 参数。 */
+  view?: KnowledgeView;
+  /** 页面明确定位的区域；未提供时按查询参数推断（兼容首页入口）。 */
+  screen?: WorkspaceScreen;
+} = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -83,27 +88,42 @@ export default function KnowledgeWorkspace() {
   const uploads = useDocumentUploads();
   const canEdit = true;
   const [libraries, setLibraries] = useState<KnowledgeBase[]>([]);
-  const selectedId = params.get("library") || "";
+  const selectedId = libraryIdProp ?? params.get("library") ?? "";
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
-  const screen: WorkspaceScreen = workspaceScreen(params);
+  const screen: WorkspaceScreen = screenProp ?? workspaceScreen(params);
   useEffect(() => {
     if (pathname === "/" && params.has("extensions")) router.replace("/extensions", { scroll: false });
   }, [pathname, params, router]);
-  const requestedView = params.get("view");
-  const view: KnowledgeView = requestedView === "retrieval" || requestedView === "settings"
-    ? requestedView : "documents";
+  // 旧入口（/?library=…&view=…、/?catalog=1）重定向到路径式地址，保留深链参数。
   useEffect(() => {
+    if (screenProp || pathname !== "/") return;
+    const library = params.get("library");
+    if (!library && !params.has("catalog")) return;
+    const next = new URLSearchParams(params.toString());
+    ["library", "view", "catalog", "chat", "extensions"].forEach(key => next.delete(key));
+    const query = next.toString();
+    const target = library
+      ? `/knowledge/${library}/${viewFromParams(params.get("view"))}`
+      : "/knowledge";
+    router.replace(`${target}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [screenProp, pathname, params, router]);
+  const requestedView = params.get("view");
+  const view: KnowledgeView = viewProp ?? viewFromParams(requestedView);
+  useEffect(() => {
+    if (viewProp || screenProp) return;
     if (pathname !== "/" || screen !== "knowledge" || !requestedView ||
         ["documents", "retrieval", "settings"].includes(requestedView)) return;
     const corrected = new URLSearchParams(params.toString());
     corrected.set("view", "documents");
     router.replace(`/?${corrected.toString()}`, { scroll: false });
-  }, [pathname, screen, requestedView, params, router]);
+  }, [viewProp, screenProp, pathname, screen, requestedView, params, router]);
   const [librarySearch, setLibrarySearch] = useState("");
   const [documentSearch, setDocumentSearch] = useState("");
   const [trash, setTrash] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [docFilter, setDocFilter] = useState<"all" | "ready" | "processing" | "failed">("all");
   const [loading, setLoading] = useState(true);
   const libraryDestination = `${screen}:${selectedId}`;
   const libraryDestinationRef = useRef(libraryDestination);
@@ -373,7 +393,7 @@ export default function KnowledgeWorkspace() {
       id: doc.id,
       filename: doc.filename,
       text: "正在加载解析内容…",
-      detail: `${extension(doc.filename)} · ${sizeLabel(doc.size_bytes)}${doc.parser_name ? ` · ${doc.parser_name}` : ""}`,
+      detail: `${extension(doc.filename)} · ${formatBytes(doc.size_bytes)}${doc.parser_name ? ` · ${doc.parser_name}` : ""}`,
       error: documentIssue(doc),
     });
     try {
@@ -391,7 +411,7 @@ export default function KnowledgeWorkspace() {
           ? {
               ...current,
               text: preview.parsed_text || "暂无解析内容",
-              detail: `${extension(preview.filename)} · ${sizeLabel(doc.size_bytes)}${preview.content_origin === "ai_assisted" ? " · AI 辅助生成" : ""}`,
+              detail: `${extension(preview.filename)} · ${formatBytes(doc.size_bytes)}${preview.content_origin === "ai_assisted" ? " · AI 辅助生成" : ""}`,
               error: preview.failure?.message || preview.error_detail || current.error,
             }
           : current,
@@ -411,22 +431,23 @@ export default function KnowledgeWorkspace() {
   const linkedDocument = params.get("document");
   const openedLinkedDocument = useRef("");
   useEffect(() => {
-    if (pathname !== "/" || screen !== "knowledge" || !linkedDocument || openedLinkedDocument.current === linkedDocument) return;
+    if (screen !== "knowledge" || !linkedDocument || openedLinkedDocument.current === linkedDocument) return;
     const doc = documents.find(item => item.id === linkedDocument && item.knowledge_base_id === selectedId);
     if (doc) {
       openedLinkedDocument.current = linkedDocument;
       void showDocument(doc);
     }
-  }, [linkedDocument, documents, selectedId, pathname, screen]);
+  }, [linkedDocument, documents, selectedId, screen]);
   function openLibrary(
     id: string,
     destination: "knowledge" | "chat" = "knowledge",
   ) {
     setSidebarOpen(false);
-    const next = new URLSearchParams();
-    next.set("library", id);
-    next.set(destination === "knowledge" ? "view" : "chat", destination === "knowledge" ? "documents" : "1");
-    router.push(`/?${next.toString()}`, { scroll: false });
+    if (destination === "chat") {
+      router.push(`/?chat=1&library=${id}`, { scroll: false });
+      return;
+    }
+    router.push(`/knowledge/${id}/documents`, { scroll: false });
   }
   const selected = libraryLoadedFor === libraryDestination && !libraryError
     ? libraries.find((item) => item.id === selectedId) : undefined;
@@ -434,6 +455,9 @@ export default function KnowledgeWorkspace() {
   const visibleDocuments = documents.filter(
     (doc) =>
       (doc.status === "deleted") === trash &&
+      (docFilter === "all" || (docFilter === "processing"
+        ? doc.status === "processing" || doc.status === "queued"
+        : doc.status === docFilter)) &&
       doc.filename.toLowerCase().includes(documentSearch.toLowerCase()),
   );
   const filteredLibraries = libraries.filter((item) =>
@@ -461,17 +485,12 @@ export default function KnowledgeWorkspace() {
           libraryLoading={libraryLoading}
           canEdit={canEdit}
           onCatalog={() => {
-            router.push("/?catalog=1", { scroll: false });
+            router.push("/knowledge", { scroll: false });
             setSidebarOpen(false);
           }}
           onViewChange={(nextView) => {
             setSidebarOpen(false);
-            if (selectedId) {
-              const params = new URLSearchParams();
-              params.set("library", selectedId);
-              params.set("view", nextView);
-              router.push(`/?${params.toString()}`, { scroll: false });
-            }
+            if (selectedId) router.push(`/knowledge/${selectedId}/${nextView}`, { scroll: false });
             if (nextView === "settings") void refreshHealth();
           }}
           onLibrarySearchChange={setLibrarySearch}
@@ -503,7 +522,7 @@ export default function KnowledgeWorkspace() {
             aria-label="知识库列表"
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            transition={motionTransition.reveal}
           >
             <div className="catalog-toolbar">
               <span>
@@ -529,13 +548,8 @@ export default function KnowledgeWorkspace() {
                   layout
                   initial={{ opacity: 0, y: 16, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{
-                    duration: 0.32,
-                    delay: Math.min(index, 5) * 0.045,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  whileHover={{ y: -4, scale: 1.01 }}
-                  whileTap={{ scale: 0.99 }}
+                  whileTap={springPress.whileTap}
+                  transition={{ ...motionTransition.reveal, delay: Math.min(index, 5) * 0.045 }}
                 >
                   <span className="catalog-library-icon">
                     <BookOpen size={23} strokeWidth={1.7} />
@@ -585,7 +599,7 @@ export default function KnowledgeWorkspace() {
               className="page-heading"
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              transition={motionTransition.reveal}
             >
               <div className="library-symbol">
                 <BookOpen size={25} strokeWidth={1.6} />
@@ -647,10 +661,7 @@ export default function KnowledgeWorkspace() {
                       <button
                         className="secondary danger-action"
                         disabled={busy}
-                        onClick={() => {
-                          if (window.confirm("归档后将无法上传、检索或开始新问答，确定继续吗？"))
-                            void changeLibraryArchive("archive");
-                        }}
+                        onClick={() => setConfirmArchive(true)}
                       >
                         <Archive size={15} />
                         归档知识库
@@ -672,14 +683,6 @@ export default function KnowledgeWorkspace() {
                         : !health
                           ? "无法获取配置"
                           : health.embedding.model || "未配置"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>向量维度</dt>
-                    <dd>
-                      {healthLoading
-                        ? "加载中…"
-                        : (health?.embedding.dimension ?? "—")}
                     </dd>
                   </div>
                   <div>
@@ -707,7 +710,7 @@ export default function KnowledgeWorkspace() {
                 aria-label="文档"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                transition={motionTransition.reveal}
               >
                 {documentError && <div className="workspace-request-error" role="alert">
                   <CircleAlert size={16} /><span>{documentError}</span>
@@ -737,6 +740,14 @@ export default function KnowledgeWorkspace() {
                         </span>
                       )}
                     </button>
+                    {!trash && <FilterMenu label="状态" value={docFilter} width={160}
+                      onChange={(value) => setDocFilter(value as typeof docFilter)}
+                      options={[
+                        { value: "all", label: "全部状态" },
+                        { value: "ready", label: "已就绪" },
+                        { value: "processing", label: "处理中" },
+                        { value: "failed", label: "处理失败" },
+                      ]} />}
                   </div>
                   <div className="toolbar-actions">
                     <label className="search-field document-search">
@@ -779,7 +790,7 @@ export default function KnowledgeWorkspace() {
                         <th>文档名称</th>
                         <th>状态</th>
                         <th className="size-column">大小</th>
-                        <th className="date-column">添加时间</th>
+                        <th className="date-column">更新时间</th>
                         <th className="actions-column">
                           <span className="sr-only">操作</span>
                         </th>
@@ -830,10 +841,10 @@ export default function KnowledgeWorkspace() {
                                 {issue && <small className="document-error">{issue}</small>}
                               </td>
                               <td className="size-column metadata">
-                                {sizeLabel(doc.size_bytes)}
+                                {formatBytes(doc.size_bytes)}
                               </td>
                               <td className="date-column metadata">
-                                {new Date(doc.created_at).toLocaleDateString(
+                                {new Date(doc.updated_at ?? doc.created_at).toLocaleDateString(
                                   "zh-CN",
                                   {
                                     year: "numeric",
@@ -970,7 +981,7 @@ export default function KnowledgeWorkspace() {
             <p>知识库可能已删除，或你没有访问权限。</p>
               <button
                 className="secondary"
-                onClick={() => router.replace("/?catalog=1", { scroll: false })}
+                onClick={() => router.replace("/knowledge", { scroll: false })}
               >
                 查看全部知识库
               </button>
@@ -987,7 +998,7 @@ export default function KnowledgeWorkspace() {
             initial={{ opacity: 0, x: "-50%", y: 18, scale: 0.96 }}
             animate={{ opacity: 1, x: "-50%", y: 0, scale: 1 }}
             exit={{ opacity: 0, x: "-50%", y: 10, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            transition={springToast}
           >
             {notice.error ? <CircleAlert size={17} /> : <Check size={17} />}
             <span>{notice.text}</span>
@@ -1001,6 +1012,22 @@ export default function KnowledgeWorkspace() {
           </Motion.div>
         )}
       </AnimatePresence>
+      {confirmArchive && (
+        <Modal title="归档知识库" onClose={() => setConfirmArchive(false)} busy={busy}
+          initialFocusSelector=".modal-footer .secondary">
+          <div className="modal-form">
+            <p className="confirm-copy">归档后将无法上传、检索或开始新问答，可随时恢复。</p>
+            <p className="confirm-target" title={selected?.name}>{selected?.name}</p>
+            <div className="modal-footer">
+              <button type="button" className="secondary" onClick={() => setConfirmArchive(false)}>取消</button>
+              <button type="button" className="button-danger" disabled={busy}
+                onClick={() => { setConfirmArchive(false); void changeLibraryArchive("archive"); }}>
+                <Archive size={15} />归档知识库
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {modal === "create" && (
         <Modal title="新建知识库" onClose={() => setModal(null)} busy={busy}>
           <form className="modal-form" onSubmit={createLibrary}>
