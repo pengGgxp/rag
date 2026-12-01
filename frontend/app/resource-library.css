@@ -97,7 +97,7 @@
 .workspace-editor-path { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .workspace-editor textarea { width: 100%; min-height: min(60vh, 620px); resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
-.resource-picker-v2 { padding: 8px 4px; }
+.resource-picker-v2 { padding: 12px 16px 16px; }
 .resource-picker-v2 .resource-browser-toolbar { flex-wrap: wrap; padding-bottom: 12px; }
 .resource-picker-v2 .resource-search { flex: 1; max-width: none; }
 .resource-picker-v2 .resource-browser-results { max-height: min(55dvh, 520px); overflow-y: auto; padding-right: 6px; }
@@ -127,6 +127,8 @@
 }
 @media (max-width: 700px) {
   .resource-library { padding: 4px 0 24px; }
+  /* 选择弹窗在手机上保留独立内边距，内容不贴屏幕边缘。 */
+  .resource-picker-v2 { padding: 12px 16px 20px; }
   .workspace-address, .resource-search { height: 44px; }
   .workspace-address-bar > .icon-button, .resource-browser-toolbar .icon-button, .resource-item-actions .icon-button, .resource-view-switch button { width: 44px; height: 44px; flex-basis: 44px; }
   .workspace-breadcrumbs button, .workspace-command, .workspace-file-commands > .primary, .resource-browser-toolbar select { min-height: 44px; }
@@ -149,3 +151,6 @@
 .workspace-conflict-list li { display: grid; gap: 8px; margin-block: 12px; }
 .workspace-conflict-list select { min-height: 44px; max-width: 100%; }
 .workspace-editor-path { overflow-wrap: anywhere; }
+
+/* 选择弹窗的行是可点击选择项，用指针光标与按压反馈表达可操作。 */
+.resource-picker-v2 .resource-row { cursor: pointer; }

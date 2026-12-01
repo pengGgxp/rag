@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { CopyButton, CopyButtonIcon } from "@animate-ui/react/primitives/buttons/copy";
 import { ShimmeringText } from "@animate-ui/react/primitives/texts/shimmering";
+import { transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { ApiError, request, streamRequest } from "./api";
 import { ConversationHistory, InlineConversationTitle, type HistoryItem } from "./conversation-history";
 import { useAuth } from "./auth";
@@ -394,6 +395,7 @@ export function ChatWorkspace({
   const cloudPreviewTrigger = useRef<HTMLElement | null>(null);
   const [selectedCitationKey, setSelectedCitationKey] = useState<string | null>(null);
   const [citationState, setCitationState] = useState<{ state: string; url?: string } | null>(null);
+  const [citationAttempt, setCitationAttempt] = useState(0);
   const [inspectorTab, setInspectorTab] = useState<"preview" | "citations" | "traces">("citations");
   const citedConversationId = conversationId;
   useEffect(() => {
@@ -409,7 +411,7 @@ export function ChatWorkspace({
       if (!controller.signal.aborted) setCitationState({ state: "unknown" });
     });
     return () => controller.abort();
-  }, [preview, citedConversationId]);
+  }, [preview, citedConversationId, citationAttempt]);
   const [trace, setTrace] = useState<Trace | null>(null);
   const citationRows = useMemo(() => (conversation?.messages ?? []).flatMap(message =>
     message.role === "assistant" ? message.citations.map(citation => ({ message, citation })) : []),
@@ -2018,12 +2020,21 @@ export function ChatWorkspace({
                       </div>
                     </div>
                     <div className="chat-inspector-reference-action">
-                      {citationState?.state === "changed" ? <p className="chat-inspector-status" role="status">原文已变化</p>
-                        : citationState?.state === "unavailable" ? <p className="chat-inspector-status" role="status">原文不可用</p>
-                        : citationState?.state === "unknown" ? <p className="chat-inspector-status" role="status">无法确认原文状态</p>
-                        : citationState?.url ? <a className="chat-inspector-original" href={citationState.url}>
-                          <ExternalLink size={13} />查看当前原件</a>
-                        : <p className="chat-inspector-status" role="status">正在核对原文</p>}
+                      <AnimatePresence mode="wait" initial={false}>
+                        <Motion.div key={citationState?.state ?? "checking"} className="chat-inspector-status-motion"
+                          initial={{ opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }}
+                          transition={motionTransition.fade}>
+                          {citationState?.state === "changed" ? <p className="chat-inspector-status" role="status">原文已变化</p>
+                            : citationState?.state === "unavailable" ? <p className="chat-inspector-status" role="status">原文不可用</p>
+                            : citationState?.state === "unknown" ? <div className="chat-inspector-status-row">
+                              <p className="chat-inspector-status" role="status">无法确认原文状态</p>
+                              <button type="button" className="text-button" onClick={() => setCitationAttempt(value => value + 1)}>重试</button>
+                            </div>
+                            : citationState?.url ? <a className="chat-inspector-original" href={citationState.url}>
+                              <ExternalLink size={13} />查看当前原件</a>
+                            : <p className="chat-inspector-status" role="status">正在核对原文</p>}
+                        </Motion.div>
+                      </AnimatePresence>
                     </div>
                   </div>
                   <section className="chat-inspector-excerpt">

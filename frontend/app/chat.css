@@ -851,3 +851,9 @@
   .composer textarea { resize: none; }
   .chat-main .answer-actions > .answer-model:first-child { flex-basis: 100%; }
 }
+
+/* 原文状态无法确认时，保留摘录并提供就地重试。 */
+.chat-inspector-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chat-inspector-status-row .text-button { min-height: 32px; padding: 0 4px; }
+/* 原文状态在“核对中 → 可查看/不可用”之间切换时淡入，避免整块忽然出现。 */
+.chat-inspector-status-motion { display: block; }

@@ -3,13 +3,8 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { motion, useReducedMotion } from "motion/react";
 import { X } from "lucide-react";
+import { blur as motionBlur, scale as motionScale, spring as motionSpring, transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { CSSProperties, ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { springPop } from "./motion";
-
-const menuTransition = {
-  duration: 0.22,
-  ease: [0.215, 0.61, 0.355, 1] as const,
-};
 
 export function Dialog({
   title,
@@ -171,20 +166,20 @@ export function Dialog({
                 : fullScreen
                   ? { opacity: 0 }
                   : anchorMotion === "menu" && anchor
-                    ? { opacity: 0, scale: 0.9, y: 4, filter: "blur(4px)" }
+                    ? { opacity: 0, scale: motionScale.menu, y: 4, filter: motionBlur.surface }
                     : anchor
-                      ? { opacity: 0, scale: 0.95, y: 6, filter: "blur(4px)" }
-                      : { opacity: 0, scale: 0.97, y: 6 }
+                      ? { opacity: 0, scale: motionScale.popover, y: 6, filter: motionBlur.surface }
+                      : { opacity: 0, scale: motionScale.dialog }
             }
             animate={fullScreen ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
             transition={
               reducedMotion
                 ? { duration: 0 }
                 : anchorMotion === "menu" && anchor
-                  ? menuTransition
+                  ? motionTransition.menu
                   : anchor
-                    ? springPop
-                    : { duration: 0.16, ease: "easeOut" }
+                    ? motionSpring.pop
+                    : motionSpring.dialog
             }
           >
             <div className={anchor ? "sr-only" : settingsWindow ? "settings-dialog-heading" : "modal-heading"}>

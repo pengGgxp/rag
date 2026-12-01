@@ -153,21 +153,6 @@
 .conversation-search-input input::-webkit-search-cancel-button { cursor:pointer; }
 .conversation-search-input .spin { color:var(--muted); }
 .conversation-search-filters { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:12px 0 10px; }
-/* 筛选胶囊：时间、知识库展开为嵌套锚定列表，“包含附件”为开关按钮。 */
-.search-filter-chip { display:inline-flex; align-items:center; gap:6px; max-width:220px; height:30px; padding:0 10px; border:1px solid var(--line); border-radius:999px; background:var(--surface); color:var(--muted); font-size:12px; font-weight:500; transition:background 0.14s ease, border-color 0.14s ease, color 0.14s ease; }
-.search-filter-chip > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.search-filter-chip > svg:last-child:not(:first-child) { opacity:0.7; }
-.search-filter-chip:hover { background:var(--surface-muted); color:var(--ink); }
-.search-filter-chip.active,
-.search-filter-chip[aria-expanded="true"],
-.search-filter-chip[aria-pressed="true"] { background:var(--brand-soft); border-color:var(--brand-border); color:var(--brand); }
-.search-filter-chip:focus-visible { outline:none; border-color:var(--brand); box-shadow:0 0 0 3px var(--focus-ring-soft); }
-.search-filter-options { display:grid; gap:2px; padding:6px; }
-.search-filter-options [role="option"] { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:34px; padding:6px 10px; border:0; border-radius:6px; background:transparent; color:var(--ink); font-size:12.5px; text-align:left; }
-.search-filter-options [role="option"] > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.search-filter-options [role="option"] > svg { color:var(--brand); }
-.search-filter-options [role="option"][aria-selected="true"] { color:var(--brand); font-weight:600; }
-.search-filter-options [role="option"]:focus-visible { outline:none; color:var(--brand); }
 /* 搜索结果：当前项底色由 SelectionHighlight 滑动呈现，条目自身保持透明。 */
 .conversation-search-results { min-height:230px; max-height:min(55vh, 500px); overflow-y:auto; margin:0 -8px; padding:0 8px; }
 .conversation-search-results [data-search-result] { display:block; width:100%; padding:10px 12px; text-align:left; border:0; background:transparent; border-radius:6px; }
@@ -183,8 +168,6 @@
 .message-search-target { outline:2px solid var(--accent, #2563eb); outline-offset:8px; border-radius:4px; scroll-margin-top:30px; }
 @media (max-width:700px) {
   .conversation-search-panel { padding:8px 16px 16px; }
-  .search-filter-chip { height:var(--form-touch-height); max-width:min(220px, calc(100vw - 72px)); }
-  .search-filter-options [role="option"] { min-height:var(--form-touch-height); }
   .conversation-search-results [data-search-result] { min-height:var(--form-touch-height); }
   .modal:has(.conversation-search-panel) .modal-heading .icon-button { width:var(--form-touch-height); height:var(--form-touch-height); }
   .managed-history .conversation-item > button { padding-right: 48px; }
