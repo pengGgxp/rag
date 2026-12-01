@@ -2123,6 +2123,7 @@ export function ChatWorkspace({
         <Modal
           title="重命名对话"
           busy={modalBusy}
+          initialFocusSelector='.modal-form input'
           onClose={() => setEditing(false)}
         >
           <form className="modal-form" onSubmit={(event) => void rename(event)}>
@@ -2165,10 +2166,12 @@ export function ChatWorkspace({
         <Modal
           title="删除对话"
           busy={modalBusy}
+          initialFocusSelector='.modal-footer .secondary'
           onClose={() => setDeleting(null)}
         >
           <div className="modal-form">
-            <p className="delete-conversation-name">{deleting.title}</p>
+            <p className="confirm-copy">将删除这条对话及其消息，删除后不可恢复。</p>
+            <p className="confirm-target" title={deleting.title}>{deleting.title}</p>
             {modalError && (
               <p className="form-error" role="alert">
                 {modalError}
@@ -2183,7 +2186,7 @@ export function ChatWorkspace({
                 取消
               </button>
               <button
-                className="primary delete-confirm"
+                className="button-danger"
                 disabled={modalBusy}
                 onClick={() => void remove()}
               >

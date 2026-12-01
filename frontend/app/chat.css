@@ -9,7 +9,7 @@
   background: #edf2ff;
 }
 .feedback-error {
-  color: #b83d43;
+  color: var(--danger);
   font-size: 12px;
 }
 .feedback-categories {
@@ -29,12 +29,17 @@
   flex-direction: row;
   align-items: center;
   gap: 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
 }
+.feedback-form .feedback-categories label:hover { background: var(--surface-muted); }
 .feedback-form .feedback-categories input {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--brand);
 }
 .feedback-remove {
   margin-right: auto;
@@ -648,15 +653,6 @@
 }
 .chat-main .answer-details > button {
   display: flex;
-}
-.delete-conversation-name {
-  overflow-wrap: anywhere;
-  margin-bottom: 24px;
-  color: #626d7e;
-}
-.primary.delete-confirm {
-  background: #be514b;
-  border-color: #be514b;
 }
 @media (max-width: 700px) {
   .chat-messages {

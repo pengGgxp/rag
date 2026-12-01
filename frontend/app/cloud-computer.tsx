@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { CircleAlert, Loader2, Power, RefreshCw } from "lucide-react";
 import { Dialog } from "../components/ui/dialog";
 import { Tooltip } from "../components/ui/tooltip";
@@ -11,16 +11,6 @@ export function EndCloudComputer({ computerId }: { computerId: string }) {
   const { store, state } = useCloudComputer();
   const [confirm, setConfirm] = useState(false);
   const triggerId = useId();
-  useEffect(() => {
-    if (!confirm) return;
-    // The nested confirmation consumes Escape before the fullscreen preview.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
-      event.preventDefault(); event.stopImmediatePropagation(); setConfirm(false);
-    };
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
-  }, [confirm]);
   const computer = state.computers[computerId];
   if (!computer || computer.terminal || state.revoked) return null;
   const ending = state.ending[computerId] || computer.status === "stopping";
@@ -30,15 +20,16 @@ export function EndCloudComputer({ computerId }: { computerId: string }) {
       {ending ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <Power size={14} aria-hidden="true" />}
       {ending ? "正在结束" : "结束运行"}
     </button>
-    {confirm && <Dialog title="结束运行？" restoreFocusSelector={`[id="${triggerId}"]`} onClose={() => setConfirm(false)}>
-      <div className="cloud-end-confirm">
-        <p>此预览将停止，已保存的文件会保留。</p>
-        <div className="dialog-actions">
-          <button type="button" onClick={() => setConfirm(false)}>继续预览</button>
-          <button type="button" className="cloud-end-button" onClick={() => { setConfirm(false); void store.end(computerId); }}>
+    {confirm && <Dialog title="结束运行" restoreFocusSelector={`[id="${triggerId}"]`}
+      initialFocusSelector='.modal-footer .secondary' onClose={() => setConfirm(false)}>
+      <div className="modal-form">
+        <p className="confirm-copy">将结束这台云电脑的预览，已保存的文件会保留。</p>
+        {!ending && <div className="modal-footer">
+          <button type="button" className="secondary" onClick={() => setConfirm(false)}>继续预览</button>
+          <button type="button" className="button-danger" onClick={() => { setConfirm(false); void store.end(computerId); }}>
             <Power size={15} aria-hidden="true" />结束运行
           </button>
-        </div>
+        </div>}
       </div>
     </Dialog>}
   </>;

@@ -113,7 +113,7 @@ export function AnswerFeedback({
         </span>
       )}
       {open && (
-        <Modal title="反馈问题" onClose={() => setOpen(false)} busy={busy}>
+        <Modal title="反馈问题" onClose={() => setOpen(false)} busy={busy} initialFocusSelector='.feedback-categories input'>
           <form className="modal-form feedback-form" onSubmit={submit}>
             <fieldset className="feedback-categories">
               <legend>问题类型</legend>

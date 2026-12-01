@@ -52,6 +52,8 @@
   --form-section-gap: 24px;
   --warning-soft: #fffbeb;
   --warning-foreground: #92400e;
+  --danger-soft: #fef2f2;
+  --danger-hover: #b91c1c;
   /* 交互边框与焦点：悬停边框、Cobalt/Indigo 浅描边，以及输入、选项的轻焦点环。 */
   --border-strong: #cbd5e1;
   --brand-border: #bfdbfe;
@@ -308,12 +310,6 @@ p {
   width: 32px;
   height: 32px;
   flex-basis: 32px;
-}
-.chat-rail-utilities .account-menu-panel {
-  right: auto;
-  bottom: 0;
-  left: calc(100% + 8px);
-  width: min(248px, calc(var(--chat-sidebar-width) - var(--chat-nav-rail-width) - 12px));
 }
 .chat-conversations-pane {
   display: flex;
@@ -2329,4 +2325,67 @@ thead {
 .admin-skeleton span {
   height: 42px;
   border-radius: 6px;
+}
+
+/* 危险操作按钮：删除、结束运行等不可逆动作使用语义危险色，与主按钮区分。 */
+.button-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--danger);
+  border-radius: 5px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.button-danger:hover:not(:disabled) { background: var(--danger-hover); border-color: var(--danger-hover); }
+.button-danger:disabled { opacity: .6; cursor: not-allowed; }
+.button-danger:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+
+/* 确认框：一句后果说明 + 目标对象，避免只有标题和大片留白。 */
+.confirm-copy { margin: 0 0 8px; color: var(--ink); font-size: 13px; line-height: 1.6; }
+.confirm-target {
+  margin: 0 0 20px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .modal-footer .button-danger,
+  .modal-footer .secondary,
+  .modal-footer .primary { min-height: var(--form-touch-height); }
+  .confirm-target { margin-bottom: 16px; }
+}
+/* 弹窗按钮的焦点用轻量光圈，避免整块粗描边外框。 */
+.modal-footer .secondary:focus-visible,
+.modal-footer .primary:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
+}
+/* 弹窗内的输入控件：浅色描边 + 轻光圈，替代整块粗蓝外框（页面级输入保持原样）。 */
+.modal input:focus,
+.modal textarea:focus,
+.modal select:focus {
+  border-color: var(--brand-border);
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
+}
+/* 弹窗打开时焦点默认在关闭按钮，改为轻光圈，避免出现整块粗蓝外框。 */
+.modal .modal-heading .icon-button:focus-visible,
+.settings-dialog-heading .icon-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring-soft);
+  color: var(--brand);
 }
