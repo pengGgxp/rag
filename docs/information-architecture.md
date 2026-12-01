@@ -5,7 +5,7 @@
 - 关联 Issue：[#30](https://github.com/pengGgxp/rag/issues/30)
 - 最后更新：2026-10-27
 
-> Issue #37 更新账号与工作区设置约定：设置使用可持续挂载的居中窗口，手机全屏；个人资料、登录与安全和工作区协作分别组织。模型与计费配置归属独立站点后台，具体容器和导航规则以 `design-system.md` 4.4 及 `settings-rebuild-implementation.md` 为准。
+> Issue #37 更新账号与工作区设置约定：设置使用可持续挂载的居中窗口，手机全屏；个人资料、登录与安全和工作区协作分别组织。模型与计费配置归属独立站点后台，具体导航规则以本文及 `settings-rebuild-implementation.md` 为准；跨页面体验遵循 [UI/UX 规范](ui-ux-spec.md)，组件实现遵循 [设计系统](design-system.md)。
 
 ## 1. 产品层级
 
