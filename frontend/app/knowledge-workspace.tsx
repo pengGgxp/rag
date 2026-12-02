@@ -13,6 +13,8 @@ import { WorkspaceHeader, WorkspaceSkeleton } from "./workspace-header";
 import { useDocumentUploads } from "./document-uploads";
 import { documentIssue, documentRetryLabel, viewFromParams, workspaceScreen } from "./workspace-types";
 import { bytes as formatBytes } from "./storage-types";
+import { DocumentTableSkeleton } from "../features/knowledge/document-table-skeleton";
+import { cacheDocuments, cacheLibraries, readCachedDocuments, readCachedLibraries } from "../features/knowledge/workspace-cache";
 import type {
   Health,
   KnowledgeBase,
@@ -85,11 +87,13 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
   if (pathname === "/") workspaceParams.current = searchParams;
   const params = workspaceParams.current;
   const { session } = useAuth();
+  const cacheScope = session.user.id;
   const uploads = useDocumentUploads();
   const canEdit = true;
-  const [libraries, setLibraries] = useState<KnowledgeBase[]>([]);
+  const [libraries, setLibraries] = useState<KnowledgeBase[]>(() => readCachedLibraries(cacheScope) ?? []);
   const selectedId = libraryIdProp ?? params.get("library") ?? "";
-  const [documents, setDocuments] = useState<SourceDocument[]>([]);
+  const cachedDocuments = selectedId ? readCachedDocuments(cacheScope, selectedId) : undefined;
+  const [documents, setDocuments] = useState<SourceDocument[]>(() => cachedDocuments ?? []);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const screen: WorkspaceScreen = screenProp ?? workspaceScreen(params);
@@ -133,13 +137,16 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
   const [trash, setTrash] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [docFilter, setDocFilter] = useState<"all" | "ready" | "processing" | "failed">("all");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDocuments);
+  // 缓存命中时保留旧表格，只用局部 aria-busy 表达正在核对；只有目标没有缓存才出骨架。
+  const [documentsRevalidating, setDocumentsRevalidating] = useState(false);
+  const documentTableRef = useRef<HTMLDivElement>(null);
   const libraryDestination = `${screen}:${selectedId}`;
   const libraryDestinationRef = useRef(libraryDestination);
   libraryDestinationRef.current = libraryDestination;
   const libraryRequest = useRef(0);
   const [libraryLoadedFor, setLibraryLoadedFor] = useState<string | null>(null);
-  const [librariesLoading, setLibraryLoading] = useState(true);
+  const [librariesLoading, setLibraryLoading] = useState(() => readCachedLibraries(cacheScope) === undefined);
   const libraryLoading = librariesLoading || libraryLoadedFor !== libraryDestination;
   const [libraryError, setLibraryError] = useState("");
   const [documentError, setDocumentError] = useState("");
@@ -187,6 +194,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       const data = await request<KnowledgeBase[]>("/knowledge-bases");
       if (isCurrent()) {
         setLibraries(data);
+        cacheLibraries(cacheScope, data);
         setLibraryError("");
       }
     } catch (error) {
@@ -200,15 +208,22 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
         setLibraryLoading(false);
       }
     }
-  }, [libraryDestination]);
+  }, [libraryDestination, cacheScope]);
   const loadDocuments = useCallback(async (id: string, quiet = false) => {
     const sequence = ++documentRequest.current;
-    if (!quiet) setLoading(true);
+    if (!quiet) {
+      // 骨架即将替换数据行时，如果焦点还在表格内，先移到仍然存在的表格容器，避免掉到 body。
+      if (documentTableRef.current?.contains(document.activeElement)) {
+        documentTableRef.current.focus({ preventScroll: true });
+      }
+      setLoading(true);
+    }
     try {
       const data = await request<SourceDocument[]>(
         `/knowledge-bases/${id}/documents`,
       );
       if (sequence === documentRequest.current && selectedRef.current === id) {
+        cacheDocuments(cacheScope, id, data);
         setDocuments(data);
         setDocumentError("");
       }
@@ -220,7 +235,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       if (sequence === documentRequest.current && selectedRef.current === id)
         setLoading(false);
     }
-  }, []);
+  }, [cacheScope]);
   useEffect(() => {
     // SPA navigation keeps this workspace mounted, including after Agent writes.
     // Re-read authorized metadata before treating a cached miss as inaccessible.
@@ -240,15 +255,34 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     return () => window.removeEventListener("rag-upload-admitted", admitted);
   }, [loadDocuments, loadLibraries, notifyError]);
   useEffect(() => {
-    setDocuments([]);
     setDocumentError("");
     setPreview(null);
     setSourcePreview(null);
     setDocumentSearch("");
     setTrash(false);
-    if (selectedId) loadDocuments(selectedId).catch(notifyError);
-    else setLoading(false);
-  }, [selectedId, loadDocuments, notifyError]);
+    if (!selectedId) {
+      setDocuments([]);
+      setDocumentsRevalidating(false);
+      setLoading(false);
+      return;
+    }
+    const cached = readCachedDocuments(cacheScope, selectedId);
+    if (cached) {
+      // stale-while-revalidate：先显示上次的文档，再静默核对；表格保持可读，仅局部 aria-busy。
+      setDocuments(cached);
+      setLoading(false);
+      setDocumentsRevalidating(true);
+      void loadDocuments(selectedId, true)
+        .catch(notifyError)
+        .finally(() => {
+          if (selectedRef.current === selectedId) setDocumentsRevalidating(false);
+        });
+      return;
+    }
+    setDocuments([]);
+    setDocumentsRevalidating(false);
+    void loadDocuments(selectedId).catch(notifyError);
+  }, [selectedId, loadDocuments, notifyError, cacheScope]);
   useEffect(() => {
     if (
       !selectedId ||
@@ -328,10 +362,26 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     if (selected && doc.content_hash) uploads.open({ id: selected.id, name: selected.name, replacement: { id: doc.id, hash: doc.content_hash }, filename: doc.filename });
   }
   async function refresh(id: string) {
-    await Promise.all([
-      selectedRef.current === id ? loadDocuments(id, true) : Promise.resolve(),
-      loadLibraries(),
-    ]);
+    if (selectedRef.current === id) setDocumentsRevalidating(true);
+    try {
+      await Promise.all([
+        selectedRef.current === id ? loadDocuments(id, true) : Promise.resolve(),
+        loadLibraries(),
+      ]);
+    } finally {
+      if (selectedRef.current === id) setDocumentsRevalidating(false);
+    }
+  }
+  async function refreshDocuments() {
+    if (!selectedId || loading || documentsRevalidating) return;
+    setDocumentsRevalidating(true);
+    try {
+      await loadDocuments(selectedId, true);
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      if (selectedRef.current === selectedId) setDocumentsRevalidating(false);
+    }
   }
   async function createLibrary(event: FormEvent) {
     event.preventDefault();
@@ -347,7 +397,11 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
           tags: tagsInput.split(",").map((tag) => tag.trim()).filter(Boolean),
         }),
       });
-      setLibraries((items) => [created, ...items]);
+      setLibraries((items) => {
+        const next = [created, ...items];
+        cacheLibraries(cacheScope, next);
+        return next;
+      });
       openLibrary(created.id);
       setName("");
       setDescription("");
@@ -458,8 +512,10 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     }
     router.push(`/knowledge/${id}/documents`, { scroll: false });
   }
-  const selected = libraryLoadedFor === libraryDestination && !libraryError
-    ? libraries.find((item) => item.id === selectedId) : undefined;
+  // 已加载过的知识库元数据可以直接复用：SPA 切换目标时保留旧内容，等刷新后再判断不可访问。
+  const selected = !libraryError
+    ? libraries.find((item) => item.id === selectedId)
+    : undefined;
   const activeDocuments = documents.filter((doc) => doc.status !== "deleted");
   const visibleDocuments = documents.filter(
     (doc) =>
@@ -504,6 +560,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
             libraries={libraries}
             filteredLibraries={filteredLibraries}
             activeDocumentCount={activeDocuments.length}
+          documentsLoading={loading}
             librarySearch={librarySearch}
             libraryLoading={libraryLoading}
             canEdit={canEdit}
@@ -536,7 +593,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
             </button>
           )} />
         <div className="workspace-body">
-        {libraryError && <div className="workspace-request-error" role="alert">
+        {libraryError && screen === "catalog" && <div className="workspace-request-error" role="alert">
           <CircleAlert size={16} /><span>{libraryError}</span>
           <button className="secondary" onClick={() => void loadLibraries().catch(notifyError)}><RefreshCw size={15} />重试</button>
         </div>}
@@ -550,7 +607,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
           >
             <div className="catalog-toolbar">
               <span className="catalog-toolbar-summary">
-                全部知识库 <span className="count">{filteredLibraries.length}</span>
+                全部知识库 <span className="count">{libraryLoading ? <span className="count-placeholder" aria-hidden="true" /> : filteredLibraries.length}</span>
                 {selectedTags.length > 0 && (
                   <button
                     type="button"
@@ -571,8 +628,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                 />
               </label>
             </div>
-            {libraryLoading && <WorkspaceSkeleton />}
-            <Motion.div layout className="library-grid">
+            {libraryLoading && !libraries.length && <WorkspaceSkeleton variant="cards" />}
+            <Motion.div layout className="library-grid" aria-busy={libraryLoading}>
               {filteredLibraries.map((library, index) => (
                 <Motion.button
                   className="library-card"
@@ -747,7 +804,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
               >
                 {documentError && <div className="workspace-request-error" role="alert">
                   <CircleAlert size={16} /><span>{documentError}</span>
-                  <button className="secondary" onClick={() => void loadDocuments(selectedId).catch(notifyError)}><RefreshCw size={15} />重试</button>
+                  <button className="secondary" onClick={() => void loadDocuments(selectedId, documents.length > 0).catch(notifyError)}><RefreshCw size={15} />重试</button>
                 </div>}
                 <div className="document-toolbar">
                   <div className="document-filters">
@@ -756,7 +813,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                       onClick={() => setTrash(false)}
                     >
                       全部文档
-                      <span>{activeDocuments.length}</span>
+                      <span>{loading ? <span className="count-placeholder" aria-hidden="true" /> : activeDocuments.length}</span>
                     </button>
                     <button
                       className={trash ? "active" : ""}
@@ -764,7 +821,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                     >
                       <Trash2 size={14} />
                       回收站
-                      {documents.some((doc) => doc.status === "deleted") && (
+                      {!loading && documents.some((doc) => doc.status === "deleted") && (
                         <span>
                           {
                             documents.filter((doc) => doc.status === "deleted")
@@ -798,12 +855,13 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                       className="icon-button bordered"
                       title="刷新文档"
                       aria-label="刷新文档"
-                      disabled={loading}
-                      onClick={() =>
-                        loadDocuments(selectedId).catch(notifyError)
-                      }
+                      aria-disabled={loading || documentsRevalidating}
+                      onClick={() => void refreshDocuments()}
                     >
-                      <RefreshCw size={16} className={loading ? "spin" : ""} />
+                      <RefreshCw
+                        size={16}
+                        className={loading || documentsRevalidating ? "spin" : ""}
+                      />
                     </button>
                     <button
                       className="primary"
@@ -816,7 +874,12 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                     </button>
                   </div>
                 </div>
-                <div className="table-wrap document-table">
+                <div
+                  className="table-wrap document-table"
+                  ref={documentTableRef}
+                  tabIndex={-1}
+                  aria-busy={loading || documentsRevalidating}
+                >
                   <table>
                     <thead>
                       <tr>
@@ -831,13 +894,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                     </thead>
                     <tbody>
                       {loading
-                        ? Array.from({ length: 4 }, (_, index) => (
-                            <tr key={index} aria-hidden="true">
-                              <td colSpan={5}>
-                                <div className="skeleton" />
-                              </td>
-                            </tr>
-                          ))
+                        ? <DocumentTableSkeleton rows={4} />
                         : visibleDocuments.map((doc) => {
                           const issue = documentIssue(doc);
                           return (
@@ -998,7 +1055,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                   )}
                 </div>
                 <footer className="table-footer">
-                  <span>
+                  <span role="status" aria-live="polite" aria-atomic="true">
                     {loading
                       ? "正在加载文档…"
                       : `共 ${visibleDocuments.length} 份${trash ? "已删除" : ""}文档`}
@@ -1007,7 +1064,18 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
               </Motion.section>
             )}
           </>
-        ) : libraryLoading ? <WorkspaceSkeleton /> : !libraryError && (
+        ) : libraryLoading ? (
+          <WorkspaceSkeleton />
+        ) : libraryError ? (
+          <div className="workspace-empty">
+            <CircleAlert size={34} strokeWidth={1.4} />
+            <h2>知识库内容暂时无法加载</h2>
+            <p>{libraryError}</p>
+            <button className="secondary" onClick={() => void loadLibraries().catch(notifyError)}>
+              <RefreshCw size={15} />重试
+            </button>
+          </div>
+        ) : (
           <div className="workspace-empty">
             <Layers3 size={36} strokeWidth={1.4} />
             <h2>无法访问这个知识库</h2>

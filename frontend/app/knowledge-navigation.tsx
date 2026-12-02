@@ -32,6 +32,7 @@ export function KnowledgeNavigation({
   libraries,
   filteredLibraries,
   activeDocumentCount,
+  documentsLoading = false,
   librarySearch,
   libraryLoading,
   canEdit,
@@ -47,6 +48,7 @@ export function KnowledgeNavigation({
   libraries: KnowledgeBase[];
   filteredLibraries: KnowledgeBase[];
   activeDocumentCount: number;
+  documentsLoading?: boolean;
   librarySearch: string;
   libraryLoading: boolean;
   canEdit: boolean;
@@ -74,7 +76,7 @@ export function KnowledgeNavigation({
             aria-current={view === "documents" ? "page" : undefined}
           >
             <FolderClosed size={16} />
-            文档<span>{activeDocumentCount}</span>
+            文档<span>{documentsLoading ? <span className="count-placeholder" aria-hidden="true" /> : activeDocumentCount}</span>
           </button>
           <button
             className={view === "retrieval" ? "selected" : ""}
