@@ -1,0 +1,103 @@
+/* 全屏加载页：中性背景上只放品牌、当前任务和一条不确定进度轨道。 */
+.full-screen-loader {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--background);
+  color: var(--ink);
+}
+
+.full-screen-loader-panel {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  width: min(100%, 320px);
+  text-align: center;
+}
+
+.full-screen-loader-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 32px;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.full-screen-loader-brand .brand-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+
+.full-screen-loader-brand .brand-mark img {
+  width: 100%;
+  height: 100%;
+}
+
+.full-screen-loader-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.full-screen-loader-detail {
+  margin: 8px 0 0;
+  max-width: 36ch;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.full-screen-loader-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 20px;
+  padding: 0 16px;
+  min-height: 36px;
+}
+
+/* 不确定进度：轨道整体缓慢平移，不表示具体百分比。 */
+.full-screen-loader-rail {
+  position: relative;
+  overflow: hidden;
+  width: 128px;
+  height: 2px;
+  margin-top: 24px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.full-screen-loader-rail::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 44%;
+  border-radius: inherit;
+  background: var(--brand);
+  animation: full-screen-loader-run 1.6s ease-in-out infinite;
+}
+
+@keyframes full-screen-loader-run {
+  0% { transform: translateX(-100%); opacity: 0.35; }
+  50% { opacity: 1; }
+  100% { transform: translateX(228%); opacity: 0.35; }
+}
+
+/* 失败态：不再显示进度轨道，只保留说明和重试。 */
+.full-screen-loader.is-error .full-screen-loader-rail { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .full-screen-loader-rail::after {
+    animation: none;
+    transform: none;
+    inset-inline-start: 0;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
