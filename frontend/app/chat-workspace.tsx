@@ -1479,7 +1479,7 @@ export function ChatWorkspace({
           }}
         >
           {loading ? (
-            <WorkspaceSkeleton />
+            <WorkspaceSkeleton variant="messages" />
           ) : !conversation?.messages.length ? (
             <Motion.div
               className="answer-empty"

@@ -81,8 +81,24 @@
 .resource-browser-empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 300px; color: var(--muted); gap: 14px; text-align: center; padding: 20px; }
 .resource-browser-empty h2 { color: var(--ink); font-size: 16px; font-weight: 500; margin: 0; }
 .resource-browser-empty p { font-size: 13px; margin: 0; }
-.resource-skeleton { height: 230px; border-radius: 8px; background: var(--surface-muted); }
-.resource-skeleton-row { height: 64px; margin-bottom: 1px; }
+/* 资源骨架直接复用真实卡片/行容器，只替换内容，并保持呼吸节奏一致。 */
+.resource-card-skeleton { pointer-events: none; }
+.resource-skeleton-name { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.resource-skeleton-name .skeleton-text-line { height: 1.65em; }
+/* 列表行的名称列需要占满剩余宽度，否则百分比宽度的骨架拿不到可用的基准宽度。 */
+.resource-row .resource-item-copy { flex: 1; min-width: 0; }
+.resource-skeleton-meta { display: flex; align-items: center; min-height: 1.6em; }
+.resource-skeleton-meta-line { width: 46%; height: 9px; }
+.resource-skeleton-date { width: 52px; height: 9px; }
+.resource-skeleton-action { width: 32px; height: 32px; border-radius: 5px; }
+/* 列表骨架行沿用 --workspace-file-columns，行高与真实 64px 行一致。 */
+.resource-skeleton-row { height: 64px; }
+.resource-skeleton-name-line { width: 64%; height: 12px; }
+.resource-skeleton-cell { height: 10px; }
+.resource-skeleton-type { width: 55%; }
+.resource-skeleton-path { width: 72%; }
+.resource-skeleton-size { width: 45%; }
+.resource-skeleton-date-cell { width: 60%; }
 .resource-browser-pagination { display: flex; justify-content: center; align-items: center; gap: 20px; padding-top: 24px; font-size: 13px; color: var(--muted); }
 .resource-inline-input { width: min(100%, 320px); min-height: 34px; padding: 5px 8px; border: 1px solid var(--focus-ring); border-radius: 4px; color: var(--ink); background: var(--surface); font: inherit; }
 .resource-inline-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -142,6 +158,12 @@
   .modal:has(.workspace-editor) .modal-footer button { min-width: 44px; min-height: 44px; }
   .workspace-file-status { gap: 10px; }
   .workspace-list-heading, .workspace-explorer .resource-row { grid-template-columns: minmax(0, 1fr) 56px 44px; }
+}
+@media (max-width: 700px) {
+  /* 两列网格下卡片更宽，真实名称通常单行；骨架隐藏第二行并补足底部触控栏高度，
+     让加载态与真实卡片保持同样的高度，而不是为了容纳两行文字把卡片撑高。 */
+  .resource-card-skeleton .resource-skeleton-name .skeleton-text-line:last-child { display: none; }
+  .resource-card-skeleton .resource-skeleton-action { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .resource-card { transition: none; } }
 .workspace-new-options { display: grid; gap: 4px; }

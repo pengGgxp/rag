@@ -67,6 +67,9 @@
   --canvas: #eef1f5;
   --shadow-page: 0 2px 12px #14203316;
   --reading-width: 760px;
+  /* 骨架屏：只做低幅呼吸（不做扫光、错峰或位移），reduced-motion 下由全局规则静止。 */
+  --skeleton-breathe-duration: 1.65s;
+  --skeleton-breathe-opacity: 0.62;
 }
 * {
   box-sizing: border-box;
@@ -439,6 +442,15 @@ p {
   background: #fff0ee;
   color: #bf645a;
 }
+/* 加载中的刷新按钮保持可聚焦，用 aria-disabled 表达繁忙而不是移除焦点。 */
+.icon-button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: progress;
+}
+.icon-button[aria-disabled="true"]:hover {
+  background: none;
+  color: #868c94;
+}
 .search-field {
   display: flex;
   align-items: center;
@@ -744,8 +756,23 @@ p {
 .modal-side-panel > div { display: flex; flex-direction: column; height: 100%; }
 .modal-side-panel .modal-heading { flex-shrink: 0; height: var(--workspace-header-height); padding: 0 14px; }
 .modal-side-panel .workspace-sidebar { flex: 1; position: static; width: 100%; visibility: visible; transform: none; padding-top: 0; }
-.workspace-skeleton { display: grid; gap: 16px; padding: 24px var(--workspace-content-padding); }
-.workspace-skeleton .skeleton { height: 48px; margin: 0; }
+.workspace-skeleton { display: grid; gap: 12px; padding: 24px var(--workspace-content-padding); }
+/* 行列表骨架：图标 + 两行文本，行高与带图标的列表行一致。 */
+.workspace-skeleton-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.workspace-skeleton-row .skeleton-text { flex: 1; min-width: 0; }
+/* 卡片骨架：复用知识库卡片的三列栅格与 206px 卡高，加载完成不会缩边。 */
+.workspace-skeleton-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.workspace-skeleton-card { display: flex; flex-direction: column; gap: 14px; min-height: 206px; padding: 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+/* 对话骨架：左对齐的助手块与右对齐的用户块，宽度按真实消息的阅读宽度收窄。 */
+.workspace-skeleton-messages { gap: 18px; }
+.workspace-skeleton-message { display: grid; gap: 8px; max-width: 720px; }
+.workspace-skeleton-message.is-user { justify-self: end; width: min(420px, 70%); }
+@media (max-width: 1100px) { .workspace-skeleton-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .workspace-skeleton { padding-inline: var(--workspace-content-padding); }
+  .workspace-skeleton-cards { grid-template-columns: minmax(0, 1fr); }
+  .workspace-skeleton-card { min-height: 168px; }
+}
 .workspace-request-error { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 16px var(--workspace-content-padding); color: var(--danger); }
 .workspace-request-error > span { flex: 1; min-width: 100px; overflow-wrap: anywhere; }
 .page-heading {
@@ -1079,12 +1106,73 @@ tbody tr:hover {
   color: var(--accent);
   font-size: 12px;
 }
-.skeleton {
-  height: 17px;
-  width: 65%;
-  background: #f1f3f5;
+/* 骨架屏基础块：唯一动效是低幅呼吸，所有占位块共享同一节奏，不做扫光或错峰。 */
+.skeleton-block {
+  display: block;
+  width: 100%;
+  height: 12px;
+  background: var(--surface-muted);
   border-radius: 4px;
-  animation: pulse 1.5s infinite;
+  animation: skeleton-breathe var(--skeleton-breathe-duration) ease-in-out infinite;
+}
+/* 填满父级尺寸的占位块：父级复用真实图标/封面容器类时用它保持结构同构。 */
+.skeleton-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.skeleton-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.skeleton-text-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 1.5em;
+}
+.skeleton-row,
+.skeleton-card {
+  min-width: 0;
+}
+/* 旧页面的通用骨架类保留；节奏与新骨架一致。 */
+/* 旧的 17px/65% 通用骨架已由 components/ui/skeleton 取代。 */
+/* 文档表格骨架行：只替换真实行，不改变表格列宽、64px 行高与移动端卡片规则。 */
+.document-skeleton-row {
+  pointer-events: none;
+}
+.document-skeleton-title {
+  width: 62%;
+  height: 12px;
+}
+/* 文本占位放在与真实 strong/small 相同的行盒里：行高分别取 1.5em，合计高度与真实文件名一致。 */
+.document-skeleton-filename {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.document-skeleton-meta-line {
+  margin-top: 4px;
+  font-size: 10px;
+}
+.document-skeleton-meta {
+  width: 34%;
+  height: 10px;
+}
+.document-skeleton-badge {
+  width: 58px;
+  height: 22.5px;
+  border-radius: 4px;
+}
+.document-skeleton-readout {
+  width: 46px;
+  height: 10px;
+}
+.document-skeleton-action {
+  width: 27px;
+  height: 30px;
+  border-radius: 5px;
 }
 .answers-view {
   min-height: calc(100dvh - 185px);
@@ -2086,9 +2174,13 @@ thead {
     transform: rotate(360deg);
   }
 }
-@keyframes pulse {
+@keyframes skeleton-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
   50% {
-    opacity: 0.45;
+    opacity: var(--skeleton-breathe-opacity);
   }
 }
 @media (max-width: 1100px) {
@@ -2361,6 +2453,9 @@ thead {
   .document-table td { height: auto; min-width: 0; border: 0; }
   .document-table td:last-child { grid-column: 1 / -1; padding-block: 4px; }
   .document-table .row-actions { flex-wrap: wrap; }
+  /* 移动端图标按钮为 44px 触控目标，骨架动作块保持同尺寸，避免卡片高度跳动。 */
+  .document-skeleton-action { width: 44px; height: 44px; }
+  .document-skeleton-meta-line { font-size: 11px; }
   .document-name {
     gap: 9px;
   }
@@ -2677,4 +2772,14 @@ thead {
   .catalog-filter-item { min-height: var(--form-touch-height); }
   .catalog-tag-filter { min-height: var(--form-touch-height); padding: 8px 12px; }
   .catalog-filter-reset { min-height: var(--form-touch-height); padding: 3px 10px; }
+}
+
+/* 计数占位：加载完成前不显示 0，宽度与稳定数字一致，避免计数跳变。 */
+.count-placeholder {
+  display: inline-block;
+  width: 2ch;
+  height: 0.85em;
+  border-radius: 3px;
+  background: var(--surface-muted);
+  vertical-align: -0.08em;
 }
