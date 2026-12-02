@@ -696,11 +696,27 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
   </Context.Provider>;
 }
 
-export function UploadTaskEntry({ onOpen }: { onOpen: () => void }) {
-  const { tasks, dialogOpen, open } = useDocumentUploads();
-  if (!tasks.length && !dialogOpen) return null;
+/**
+ * 上传任务入口。
+ *
+ * 两种形态共用同一套任务状态与弹窗：面板底部用「文字 + 数量」的整行入口，
+ * 只有图标导轨的页面用 compact 图标按钮。两种形态都常驻渲染，仅在存在进行中
+ * 任务时显示数量角标。
+ */
+export function UploadTaskEntry({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+  const { tasks, open } = useDocumentUploads();
   const pending = tasks.filter(t => isUploadTaskPending(t.state)).length;
-  return <button className="navigation-item upload-task-entry" data-upload-tasks onClick={() => { onOpen(); open(); }}>
-    <Upload size={18} /><span>上传任务</span><small>{pending}</small>
+  const count = pending > 99 ? "99+" : pending;
+  const button = <button className={`navigation-item upload-task-entry${compact ? " workspace-rail-action" : ""}`}
+    data-upload-tasks type="button"
+    aria-label={compact ? (pending > 0 ? `上传任务，${pending} 项进行中` : "上传任务") : undefined}
+    onClick={() => { onOpen(); open(); }}>
+    <Upload size={18} />
+    {compact
+      ? pending > 0 && <span className="workspace-rail-badge" aria-hidden="true">{count}</span>
+      : <><span>上传任务</span>{pending > 0 && <small>{count}</small>}</>}
   </button>;
+  return compact
+    ? <Tooltip content={pending > 0 ? `上传任务 · ${pending} 项进行中` : "上传任务"} side="right">{button}</Tooltip>
+    : button;
 }

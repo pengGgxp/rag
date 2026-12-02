@@ -3,16 +3,27 @@
 import {
   ArrowLeft,
   BookOpen,
+  Briefcase,
   FolderClosed,
+  FolderKanban,
+  GraduationCap,
   Plus,
   Search,
   Settings2,
 } from "lucide-react";
+import { useMemo } from "react";
 import type {
   KnowledgeBase,
   KnowledgeView,
   WorkspaceScreen,
 } from "./workspace-types";
+
+// 分类字段尚未进入后端模型：目录面板先给出固定分类作为入口占位，点击只提示待开放。
+const CATEGORY_PLACEHOLDERS = [
+  { name: "工作", icon: Briefcase },
+  { name: "学习", icon: GraduationCap },
+  { name: "项目", icon: FolderKanban },
+] as const;
 
 export function KnowledgeNavigation({
   screen,
@@ -141,5 +152,108 @@ export function KnowledgeNavigation({
         </>
       )}
     </>
+  );
+}
+
+/**
+ * 知识库目录页的上下文面板：分类入口 + 标签多选筛选。
+ *
+ * 分类字段尚未进入后端，本轮用固定入口占位；标签从已加载的知识库聚合去重并计数，
+ * 点击只更新筛选条件，不触发导航。条目使用原生 button，键盘 Enter/Space 与触控
+ * 目标由按钮本身提供，选中态通过 aria-current / aria-pressed 暴露。
+ */
+export function KnowledgeCatalogPanel({
+  libraries,
+  selectedTags,
+  loading,
+  onToggleTag,
+  onClearTags,
+  onPlaceholderCategory,
+}: {
+  libraries: KnowledgeBase[];
+  selectedTags: string[];
+  loading: boolean;
+  onToggleTag: (tag: string) => void;
+  onClearTags: () => void;
+  onPlaceholderCategory: (name: string) => void;
+}) {
+  // 同一标签只在面板出现一次，计数表示拥有该标签的知识库数量；按使用次数降序排列。
+  const tags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const library of libraries) {
+      for (const rawTag of library.tags) {
+        const tag = rawTag.trim();
+        if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts, ([name, count]) => ({ name, count })).sort(
+      (left, right) => right.count - left.count || left.name.localeCompare(right.name, "zh-Hans-CN"),
+    );
+  }, [libraries]);
+
+  return (
+    <div className="catalog-filter-panel">
+      <div className="catalog-filter-group" role="group" aria-label="分类">
+        <div className="sidebar-section-heading">
+          <span>分类</span>
+        </div>
+        <button
+          type="button"
+          className="catalog-filter-item selected"
+          aria-current="true"
+          title="显示全部知识库"
+          onClick={onClearTags}
+        >
+          <BookOpen size={16} />
+          <span>全部知识库</span>
+          {!loading && <small>{libraries.length}</small>}
+        </button>
+        {CATEGORY_PLACEHOLDERS.map(({ name, icon: Icon }) => (
+          <button
+            key={name}
+            type="button"
+            className="catalog-filter-item"
+            onClick={() => onPlaceholderCategory(name)}
+          >
+            <Icon size={16} />
+            <span>{name}</span>
+          </button>
+        ))}
+      </div>
+      <div className="catalog-filter-group" role="group" aria-label="标签">
+        <div className="sidebar-section-heading">
+          <span>标签</span>
+          {!loading && tags.length > 0 && (
+            <span className="sidebar-heading-actions">
+              <span>{selectedTags.length ? `已选 ${selectedTags.length}` : tags.length}</span>
+            </span>
+          )}
+        </div>
+        {loading ? (
+          <p className="sidebar-empty">正在加载…</p>
+        ) : tags.length ? (
+          <div className="catalog-tag-options">
+            {tags.map(({ name, count }) => {
+              const active = selectedTags.includes(name);
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  className={`catalog-tag-filter${active ? " selected" : ""}`}
+                  aria-pressed={active}
+                  title={`${name}（${count}）`}
+                  onClick={() => onToggleTag(name)}
+                >
+                  <span className="catalog-tag-name">{name}</span>
+                  <span className="catalog-tag-count">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="sidebar-empty">暂无标签</p>
+        )}
+      </div>
+    </div>
   );
 }
