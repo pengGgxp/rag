@@ -86,13 +86,11 @@ export function WorkspaceSidebar({ screen, pane, navigationTargetRef, onNavigate
           </Tooltip>}
         </nav>
         <div className="workspace-rail-spacer" />
-        {/* 只有导轨的页面：公告与上传任务补紧凑入口，与意见反馈、账户并列常驻。
-            有上下文面板时这两项仍留在面板底部，避免同页出现两套入口。 */}
+        {/* 公告与上传任务固定收在图标导轨底部，与意见反馈、账户并列：
+            它们属于跨页面的次级入口，不占据上下文面板的业务内容区。 */}
         <div className="workspace-rail-utilities">
-          {!pane && <>
-            <SiteAnnouncementEntry compact onOpen={onNavigate} />
-            <UploadTaskEntry compact onOpen={onNavigate} />
-          </>}
+          <SiteAnnouncementEntry compact onOpen={onNavigate} />
+          <UploadTaskEntry compact onOpen={onNavigate} />
           <SuggestionEntry compact onOpen={onNavigate} />
           <AccountButton />
         </div>
@@ -102,15 +100,13 @@ export function WorkspaceSidebar({ screen, pane, navigationTargetRef, onNavigate
           <h2>{pane.heading}</h2>
         </header>}
         <div className="workspace-context-navigation" ref={navigationTargetRef} />
-        <div className="sidebar-footer workspace-context-footer">
-          {process.env.NEXT_PUBLIC_TEST_VERSION && <button type="button"
+        {process.env.NEXT_PUBLIC_TEST_VERSION && <div className="sidebar-footer workspace-context-footer">
+          <button type="button"
             className="test-environment-version"
             onClick={() => setVersionOpen(true)}>
             测试环境 · {process.env.NEXT_PUBLIC_TEST_VERSION} · {process.env.NEXT_PUBLIC_GIT_COMMIT?.slice(0, 7)}
-          </button>}
-          <SiteAnnouncementEntry onOpen={onNavigate} />
-          <UploadTaskEntry onOpen={onNavigate} />
-        </div>
+          </button>
+        </div>}
       </section>}
     </aside>
     {versionOpen && <Dialog title="测试环境" onClose={() => setVersionOpen(false)}>

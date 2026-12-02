@@ -9,6 +9,7 @@
   --brand: #2563eb;
   --brand-hover: #1d4ed8;
   --brand-soft: #eff6ff;
+  --brand-foreground: #ffffff;
   --accent: var(--brand);
   --accent-hover: var(--brand-hover);
   --accent-soft: var(--brand-soft);
@@ -41,6 +42,7 @@
   --settings-window-shadow: 0 24px 80px #17203326;
   --selection-shadow: 0 12px 32px #1720331f, 0 2px 8px #1720330d;
   --shadow-soft: 0 1px 2px #1720330a, 0 6px 18px #1720330f;
+  --shadow-hairline: 0 1px 2px #1720330a;
   --selection-radius: 10px;
   --settings-content-padding: 32px;
   --form-control-height: 40px;
