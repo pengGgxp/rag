@@ -14,6 +14,7 @@ import { useDocumentUploads } from "./document-uploads";
 import { documentIssue, documentRetryLabel, viewFromParams, workspaceScreen } from "./workspace-types";
 import { bytes as formatBytes } from "./storage-types";
 import { DocumentTableSkeleton } from "../features/knowledge/document-table-skeleton";
+import { ParsedDocumentView } from "../features/knowledge/parsed-document-view";
 import { cacheDocuments, cacheLibraries, readCachedDocuments, readCachedLibraries } from "../features/knowledge/workspace-cache";
 import type {
   Health,
@@ -395,7 +396,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     error?: boolean;
   } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [sourcePreview, setSourcePreview] = useState<SourceDocument | null>(null);
+  const [sourcePreview, setSourcePreview] = useState<{ document: SourceDocument; trigger: string } | null>(null);
   const selectedRef = useRef(selectedId);
   const documentRequest = useRef(0);
   selectedRef.current = selectedId;
@@ -679,48 +680,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       setBusy(false);
     }
   }
-  async function showDocument(doc: SourceDocument) {
-    setSourcePreview(doc);
-  }
-  async function showParsedDocument(doc: SourceDocument) {
-    setPreview({
-      id: doc.id,
-      filename: doc.filename,
-      text: "正在加载解析内容…",
-      detail: `${extension(doc.filename)} · ${formatBytes(doc.size_bytes)}${doc.parser_name ? ` · ${doc.parser_name}` : ""}`,
-      error: documentIssue(doc),
-    });
-    try {
-      const preview = await request<{
-        id: string;
-        filename: string;
-        parser_name?: string | null;
-        content_origin?: string;
-        parsed_text?: string | null;
-        error_detail?: string | null;
-        failure?: { message: string } | null;
-      }>(`/documents/${doc.id}/preview`);
-      setPreview((current) =>
-        current?.id === doc.id
-          ? {
-              ...current,
-              text: preview.parsed_text || "暂无解析内容",
-              detail: `${extension(preview.filename)} · ${formatBytes(doc.size_bytes)}${preview.content_origin === "ai_assisted" ? " · AI 辅助生成" : ""}`,
-              error: preview.failure?.message || preview.error_detail || current.error,
-            }
-          : current,
-      );
-    } catch (error) {
-      setPreview((current) =>
-        current?.id === doc.id
-          ? {
-              ...current,
-              text: "无法加载解析内容",
-              error: error instanceof Error ? error.message : "预览加载失败",
-            }
-          : current,
-      );
-    }
+  function showDocument(doc: SourceDocument, trigger = `[data-document-preview="${doc.id}"]`) {
+    setSourcePreview({ document: doc, trigger });
   }
   const linkedDocument = params.get("document");
   const openedLinkedDocument = useRef("");
@@ -1166,6 +1127,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                               <td>
                                 <button
                                   className="document-name"
+                                  data-document-preview={doc.id}
                                   onClick={() => showDocument(doc)}
                                   title={doc.filename}
                                 >
@@ -1202,7 +1164,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                                   trash={trash}
                                   busy={busy}
                                   canEdit={canEdit}
-                                  onPreview={() => showDocument(doc)}
+                                  onPreview={() => showDocument(doc, `[id="document-actions-${doc.id}"]`)}
                                   onDelete={() => updateDocument(doc, trash ? "restore" : "delete")}
                                   onRetry={() => updateJob(doc, "retry")}
                                   onCancel={() => updateJob(doc, "cancel")}
@@ -1470,11 +1432,12 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
           </form>
         </Modal>
       )}
-      {sourcePreview && <FilePreview key={`${session.user.id}:${sourcePreview.id}`} file={{ type: "document", id: sourcePreview.id, name: sourcePreview.filename }}
-        initialPage={sourcePreview.id === linkedDocument ? Math.max(1, Number(params.get("page")) || 1) : 1}
-        restoreFocusSelector={`[data-document-preview="${sourcePreview.id}"]`}
+      {sourcePreview && <FilePreview key={`${session.user.id}:${sourcePreview.document.id}`} file={{ type: "document", id: sourcePreview.document.id, name: sourcePreview.document.filename }}
+        initialPage={sourcePreview.document.id === linkedDocument ? Math.max(1, Number(params.get("page")) || 1) : 1}
+        restoreFocusSelector={`${sourcePreview.trigger}, .document-table:not(:has(${sourcePreview.trigger}))`}
         scope={session.user.id} onClose={() => setSourcePreview(null)}
-        alternate={<div className="file-viewer-info"><button type="button" className="secondary" onClick={() => { const doc = sourcePreview; setSourcePreview(null); void showParsedDocument(doc); }}>查看解析文本</button></div>} />}
+        fileMeta={{ type: extension(sourcePreview.document.filename), size: formatBytes(sourcePreview.document.size_bytes) }}
+        renderParsedView={active => <ParsedDocumentView id={sourcePreview.document.id} active={active} />} />}
       {preview && (
         <Modal title="原文详情" onClose={() => setPreview(null)} wide>
           <div className="preview-heading">

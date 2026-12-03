@@ -41,10 +41,17 @@
 .file-download:hover { background: var(--surface-muted); }
 .file-download:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .file-viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--canvas); }
-/* 原文件与解析文本是并列查看方式，次级操作条固定在头部下方，不遮挡正文。 */
-.file-viewer-info { display: flex; flex-shrink: 0; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.file-viewer-info .secondary { min-height: 32px; padding: 0 12px; font-size: 12.5px; }
-.file-viewer-info .secondary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* 页签和标题固定在阅读区上方，切换只替换正文。 */
+.file-viewer-tabs { display: flex; flex: none; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.modal:has(.file-viewer-with-tabs) .modal-heading { border-bottom: 0; }
+.file-viewer-tabs button { min-height: 36px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.file-viewer-tabs button:hover { color: var(--ink); }
+.file-viewer-tabs button[data-state="active"] { border-bottom-color: var(--brand); color: var(--ink); font-weight: 600; }
+.file-viewer-tabs button:focus-visible, .file-viewer-pane:focus-visible { outline-offset: -2px; }
+.file-viewer-pane { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
+.file-viewer-pane:focus-visible { outline: 2px solid var(--focus-ring); }
+.file-viewer-pane[hidden] { display: none; }
+.file-viewer-parsed-status > svg { color: var(--muted); }
 
 /* 阅读画布：图片与整页文档居中，单页内容按纸张呈现。 */
 .file-page-stage { flex: 1; min-height: 0; position: relative; overflow: auto; background: var(--canvas); padding: 24px; text-align: center; }
@@ -61,7 +68,7 @@
 .resource-reader-empty p { font-size: 13px; max-width: 400px; margin: 0; overflow-wrap: anywhere; }
 
 /* 无法打开与不支持的格式：窗口收为紧凑高度，避免整屏空白。 */
-.modal:has(.file-viewer-state) { height: auto; min-height: 300px; max-height: calc(100dvh - 64px); }
+.modal:has(.file-viewer-state):where(:not(:has(.file-viewer-with-tabs))) { height: auto; min-height: 300px; max-height: calc(100dvh - 64px); }
 .file-viewer-state { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 24px; text-align: center; }
 .file-viewer-state-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
 .file-viewer-state-title { color: var(--ink); font-size: 14px; font-weight: 600; }
@@ -112,6 +119,11 @@
   .modal:has(.file-viewer-tools:not(:empty)) .file-viewer { padding-bottom: 72px; }
   .file-viewer-tools .icon-button { width: 44px; height: 44px; }
   .file-viewer-tools .file-zoom { display: none; }
+  .file-viewer-tabs { padding-inline: 16px; }
+  .file-viewer-tabs button, .modal:has(.file-viewer-with-tabs) .file-download {
+    min-height: var(--form-touch-height);
+    min-width: var(--form-touch-height);
+  }
   .file-page-stage, .resource-image-stage, .file-viewer-reading { padding: 16px; }
   .resource-plain-text { padding: 20px; }
   .file-viewer-state { padding: 32px 20px; }
