@@ -27,8 +27,6 @@
 .modal:has(.file-viewer) > div { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .modal:has(.file-viewer) .modal-heading { margin: 0; padding: 12px 16px 12px 20px; min-height: 64px; gap: 16px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .modal:has(.file-viewer) .modal-heading h2 { font-size: 14px; line-height: 1.5; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* 打开预览时焦点落在关闭按钮上，用柔和光圈代替粗描边。 */
-.modal:has(.file-viewer) .modal-heading .icon-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring-soft); color: var(--brand); }
 .file-viewer-header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .file-viewer-divider, .file-tool-divider { width: 1px; height: 20px; flex-shrink: 0; background: var(--line); }
 .file-tool-divider { margin: 0 4px; }

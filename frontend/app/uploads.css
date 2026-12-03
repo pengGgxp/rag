@@ -1,16 +1,57 @@
 .upload-window { padding: 16px 24px 24px; display: grid; gap: 16px; }
 .modal:has(.upload-window) .modal-heading { position: sticky; top: 0; z-index: 1; background: var(--surface); }
-.upload-window .dropzone { margin: 0; }
-.upload-window .upload-destination { color: var(--muted); margin: 0; }
-.upload-window .dropzone { border-color: var(--brand-border); background: var(--surface); }
-.upload-window .dropzone:hover { border-color: var(--brand); background: var(--brand-soft); }
-.upload-window .upload-symbol { color: var(--brand); background: var(--brand-soft); }
-.upload-window .dropzone > span:not(.upload-symbol), .upload-window .dropzone small { color: var(--muted); font-size: var(--form-label-size); }
+.upload-destination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--form-radius);
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+.upload-destination-icon { display: grid; place-items: center; flex-shrink: 0; }
+.upload-destination-label { flex-shrink: 0; }
+.upload-destination strong { min-width: 0; color: var(--ink); font-size: var(--form-font-size); font-weight: 500; overflow-wrap: anywhere; }
+.dropzone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 168px;
+  border: 1px dashed var(--brand-border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 24px 16px;
+  text-align: center;
+  cursor: pointer;
+}
+.dropzone:hover { border-color: var(--brand); background: var(--brand-soft); }
+/* 保留清楚的键盘焦点：实线取代默认虚线，不叠光圈，也不改变尺寸。 */
+.dropzone:focus-within { border-color: var(--focus-ring); border-style: solid; }
+.dropzone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.upload-symbol {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.dropzone strong { max-width: 100%; color: var(--ink); font-size: var(--form-font-size); font-weight: 500; overflow-wrap: anywhere; }
+.dropzone-formats, .dropzone small { color: var(--muted); font-size: var(--form-label-size); line-height: 1.5; }
+.dropzone-formats { margin-top: 8px; }
+.dropzone small { margin-top: 4px; }
 .upload-window .field-hint { margin: 0; }
-.upload-start { display: flex; justify-content: flex-end; }
 .upload-window .upload-file-list { margin: 0; }
-.upload-selection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.upload-selection-actions button, .upload-start button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+.upload-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.upload-selection-actions, .upload-start { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.upload-start { justify-content: flex-end; margin-inline-start: auto; }
+.upload-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: var(--form-radius); }
+.upload-start .primary:disabled { background: var(--surface-muted); border-color: var(--line); color: var(--muted); cursor: not-allowed; }
 .upload-preparing { display: flex; align-items: center; gap: 8px; color: var(--muted); margin: 0; }
 .upload-task-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 4px 0 12px; color: var(--muted); font-size: var(--form-label-size); }
 .upload-task-summary > span:first-child { color: var(--ink); font-weight: 600; }
@@ -63,6 +104,9 @@
 .upload-success-toast.is-inline { position: static; left: auto; bottom: auto; z-index: auto; width: 100%; max-width: none; transform: none; margin-top: 12px; border-color: var(--line); background: var(--success-soft); box-shadow: none; }
 @media (max-width: 700px) {
   .upload-window { padding: 16px 16px 20px; }
+  .upload-actions { flex-direction: column; align-items: stretch; }
+  .upload-start { margin-inline-start: 0; }
+  .upload-start button { flex: 1; }
   .modal:has(.upload-window) .modal-heading .icon-button { min-height: var(--form-touch-height); min-width: 44px; }
   .transfer-actions .icon-button, .transfer-actions .secondary, .upload-start button, .upload-task-entry { min-height: var(--form-touch-height); min-width: 44px; }
   .transfer-remove-confirmation summary, .transfer-remove-confirmation .danger, .transfer-remove-confirmation > div > .secondary { min-height: var(--form-touch-height); }

@@ -1,9 +1,9 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
-import { blur as motionBlur, scale as motionScale, spring as motionSpring, transition as motionTransition } from "@animate-ui/react/utils/motion";
+import { blur as motionBlur, scale as motionScale, spring as motionSpring, transition as motionTransition, useShouldReduceMotion, useTempoTransition } from "@animate-ui/react/utils/motion";
 import { CSSProperties, ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 export function Dialog({
@@ -23,6 +23,7 @@ export function Dialog({
   headerActions,
   subtitle,
   initialFocusSelector,
+  open: animatedOpen,
 }: {
   title: string;
   children: ReactNode;
@@ -40,9 +41,13 @@ export function Dialog({
   headerActions?: ReactNode;
   subtitle?: ReactNode;
   initialFocusSelector?: string;
+  /** 居中弹窗由调用方保持挂载并传入开关，以便播放完整的进退场。 */
+  open?: boolean;
 }) {
+  const animateSurface = animatedOpen !== undefined && !anchor && !fullScreen && !sidePanel && !settingsWindow;
+  const { Root, Portal, Content, Overlay, Close, Title, Description } = DialogPrimitive;
   const contentRef = useRef<HTMLDivElement>(null);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useShouldReduceMotion();
   const interactedOutside = useRef(false);
   const [position, setPosition] = useState<CSSProperties>();
   useLayoutEffect(() => {
@@ -77,26 +82,44 @@ export function Dialog({
     };
   }, [anchor, anchorAlign, anchorMotion, anchorWidth]);
   const closeButton = (
-    <DialogPrimitive.Close asChild>
-      <button className="icon-button" aria-label="关闭" title="关闭" disabled={busy}>
+    <Close asChild>
+      <button type="button" className="icon-button dialog-close-button" aria-label="关闭" title="关闭" disabled={busy}>
         <X size={18} />
       </button>
-    </DialogPrimitive.Close>
+    </Close>
   );
+  const body = <>
+    <div className={anchor ? "sr-only" : settingsWindow ? "settings-dialog-heading" : "modal-heading"}>
+      {subtitle ? <div className="modal-heading-text">
+        <Title>{title}</Title>
+        <p className="modal-heading-subtitle">{subtitle}</p>
+      </div> : <Title>{title}</Title>}
+      {headerActions}
+      {!anchor && closeButton}
+    </div>
+    <Description className="sr-only">{title}</Description>
+    {children}
+  </>;
 
-  return (
-    <DialogPrimitive.Root
-      open
-      modal={!anchor}
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-    >
-      <DialogPrimitive.Portal>
-        {!anchor && <DialogPrimitive.Overlay className="modal-overlay" />}
-        <DialogPrimitive.Content
+  // 高频打开的居中面板沿用内容入场节奏，面板和遮罩同时到位。
+  const enter = useTempoTransition(reducedMotion ? motionTransition.instant : motionTransition.reveal);
+  const dismiss = reducedMotion ? { duration: 0 } : motionTransition.dismiss;
+  const portal = (!animateSurface || animatedOpen) && (
+      <Portal forceMount={animateSurface ? true : undefined}>
+        {!anchor && (animateSurface ? (
+          <Overlay asChild className="modal-overlay modal-animated-overlay">
+            <motion.div
+              initial={reducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: dismiss }}
+              transition={enter}
+            />
+          </Overlay>
+        ) : <Overlay className="modal-overlay" />)}
+        <Content
+          asChild={animateSurface}
           ref={contentRef}
-          className={anchor ? "selection-surface" : `modal ${wide ? "modal-wide" : ""} ${fullScreen ? "modal-fullscreen" : ""} ${sidePanel ? "modal-side-panel" : ""} ${settingsWindow ? "modal-settings" : ""}`}
+          className={anchor ? "selection-surface" : `modal ${animateSurface ? "modal-animated" : ""} ${wide ? "modal-wide" : ""} ${fullScreen ? "modal-fullscreen" : ""} ${sidePanel ? "modal-side-panel" : ""} ${settingsWindow ? "modal-settings" : ""}`}
           style={anchor ? position : undefined}
           onOpenAutoFocus={event => {
             if (initialFocusSelector) {
@@ -159,7 +182,17 @@ export function Dialog({
             else interactedOutside.current = true;
           }}
         >
-          <motion.div
+          {animateSurface ? (
+            <motion.div
+              transformTemplate={(_, transform) => `translate(-50%, -50%)${transform === "none" ? "" : ` ${transform}`}`}
+              initial={reducedMotion ? false : { opacity: 0, scale: motionScale.dialog }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: reducedMotion ? 1 : motionScale.dialog, transition: dismiss }}
+              transition={enter}
+            >
+              <div>{body}</div>
+            </motion.div>
+          ) : <motion.div
             initial={
               reducedMotion
                 ? false
@@ -182,21 +215,16 @@ export function Dialog({
                     : motionSpring.dialog
             }
           >
-            <div className={anchor ? "sr-only" : settingsWindow ? "settings-dialog-heading" : "modal-heading"}>
-              {subtitle ? <div className="modal-heading-text">
-                <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
-                <p className="modal-heading-subtitle">{subtitle}</p>
-              </div> : <DialogPrimitive.Title>{title}</DialogPrimitive.Title>}
-              {headerActions}
-              {!anchor && closeButton}
-            </div>
-            <DialogPrimitive.Description className="sr-only">
-              {title}
-            </DialogPrimitive.Description>
-            {children}
-          </motion.div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+            {body}
+          </motion.div>}
+        </Content>
+      </Portal>
+  );
+  return (
+    <Root open={animatedOpen ?? true} modal={!anchor} onOpenChange={(open) => {
+      if (!open && !busy) onClose();
+    }}>
+      {animateSurface ? <AnimatePresence>{portal}</AnimatePresence> : portal}
+    </Root>
   );
 }

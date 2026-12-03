@@ -957,7 +957,6 @@ h1 {
 @media (max-width: 700px) {
   .workspace-pane-trigger { width: 44px; height: 44px; }
 }
-.workspace.workspace-pane-compact { grid-template-columns: var(--chat-nav-rail-width) minmax(0, 1fr); }
 
 .panel-stack { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 14px; padding: 0; margin: 0; }
 .panel-item {
@@ -1773,6 +1772,15 @@ tbody tr:hover {
   background: #25352d42;
   backdrop-filter: blur(2px);
 }
+.modal.modal-animated {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: var(--dialog-shadow);
+}
+.modal-overlay.modal-animated-overlay {
+  background: var(--overlay-soft);
+  backdrop-filter: none;
+}
 .selection-surface {
   position: fixed;
   z-index: 50;
@@ -1893,71 +1901,6 @@ tbody tr:hover {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
-}
-.upload-destination {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.upload-destination-icon { display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
-.upload-destination-label { flex-shrink: 0; }
-.upload-destination strong { color: var(--ink); font-size: 13px; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
-/* 拖放区：品牌色虚线 + 品牌浅底图标块，与知识库卡片的图标语言一致。 */
-.dropzone {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 168px;
-  border: 1px dashed var(--brand-border);
-  border-radius: 8px;
-  background: var(--surface);
-  padding: 24px 16px;
-  text-align: center;
-  cursor: pointer;
-  margin-bottom: 16px;
-}
-.dropzone:hover { border-color: var(--brand); background: var(--brand-soft); }
-.dropzone:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus-ring-soft); }
-.dropzone input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.upload-symbol {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 12px;
-  border-radius: 50%;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.dropzone strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; max-width: 100%; color: var(--ink); }
-.dropzone-formats { color: var(--muted) !important; font-size: 12px !important; margin-top: 8px !important; }
-
-/* 上传弹窗底部：左侧是输入方式，右侧是「取消 / 上传」一对操作。 */
-.upload-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.upload-selection-actions { display: flex; align-items: center; gap: 8px; }
-.upload-start { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.upload-actions .secondary, .upload-actions .primary { border-radius: 6px; }
-.upload-actions .primary:disabled { opacity: 0.55; cursor: not-allowed; }
-@media (max-width: 700px) {
-  .upload-actions { flex-direction: column-reverse; align-items: stretch; }
-  .upload-start { margin-left: 0; }
-  .upload-start button { flex: 1; min-height: 44px; }
-  .upload-selection-actions button { min-height: 44px; }
 }
 .upload-file-list {
   display: grid;
@@ -2108,9 +2051,7 @@ tbody tr:hover {
 .table-footer,
 .composer-meta,
 .sources-heading,
-.preview-heading p,
-.dropzone > span:not(.upload-symbol),
-.dropzone small {
+.preview-heading p {
   color: #717b85;
   font-size: 11px;
 }
@@ -2820,7 +2761,6 @@ thead {
 @media (max-width: 700px) {
   .workspace-pane-trigger { width: 44px; height: 44px; }
 }
-.workspace.workspace-pane-compact { grid-template-columns: var(--chat-nav-rail-width) minmax(0, 1fr); }
 
 .panel-stack { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 14px; padding: 0; margin: 0; }
 /* 鍥炬爣浣嶅浐瀹?16px 涓斿乏瀵归綈锛氭潯鐩枃瀛楀乏缂樺洜姝ゆ亽瀹氬湪 38px锛屼笉闅忔枃瀛楅暱搴︽紓绉汇€?*/
@@ -3144,15 +3084,8 @@ thead {
   border-color: var(--brand-border);
   box-shadow: 0 0 0 3px var(--focus-ring-soft);
 }
-/* 弹窗关闭按钮：程序化聚焦时也应为轻光圈，不出现系统默认的方形描边。 */
-.modal .modal-heading .icon-button:focus,
-.modal .modal-heading .icon-button:focus-visible,
-.settings-dialog-heading .icon-button:focus,
-.settings-dialog-heading .icon-button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--focus-ring-soft);
-  color: var(--brand);
-}
+/* 关闭按钮沿用全局键盘焦点描边，贴近按钮，不叠加阴影。 */
+.dialog-close-button:focus-visible { outline-offset: 1px; }
 .filter-menu-trigger {
   display: inline-flex;
   align-items: center;
