@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { request, setCsrfToken } from "./api";
 import { Dialog } from "../components/ui/dialog";
+import { FullScreenLoader } from "../features/workspace/full-screen-loader";
 import { Highlight, HighlightItem } from "@animate-ui/react/primitives/effects/highlight";
 import { spring } from "@animate-ui/react/utils/motion";
 import { moveSelectionFocus } from "../components/ui/selection-list";
@@ -168,70 +169,16 @@ export function AccountButton() {
     </div>
   );
 }
+/**
+ * 应用引导页。
+ *
+ * 会话恢复期间显示全屏加载页，不再用假侧栏和灰色内容块模拟工作台壳体；
+ * 恢复失败时显示原因与重试。加载与失败共用同一个组件，避免两套视觉。
+ */
 export function AuthBootstrapScreen({ error, onRetry }: { error?: string; onRetry?: () => void }) {
-  if (!error) {
-    return (
-      <main className="auth-bootstrap-shell" aria-busy="true" aria-label="知库">
-        <aside className="auth-bootstrap-sidebar" aria-hidden="true">
-          <div className="auth-bootstrap-brand">
-            <span className="brand-mark">
-              <img src="/icon.svg" alt="" />
-            </span>
-            <span>知库</span>
-          </div>
-          <div className="auth-bootstrap-nav">
-            <span className="auth-skeleton auth-skeleton-nav active" />
-            <span className="auth-skeleton auth-skeleton-nav" />
-            <span className="auth-skeleton auth-skeleton-nav" />
-            <span className="auth-skeleton auth-skeleton-nav short" />
-          </div>
-          <div className="auth-bootstrap-sidebar-footer">
-            <span className="auth-skeleton auth-skeleton-avatar" />
-            <span className="auth-skeleton auth-skeleton-footer-line" />
-          </div>
-        </aside>
-        <section className="auth-bootstrap-content" aria-hidden="true">
-          <header className="auth-bootstrap-toolbar">
-            <span className="auth-skeleton auth-skeleton-breadcrumb" />
-            <span className="auth-skeleton auth-skeleton-toolbar-action" />
-          </header>
-          <div className="auth-bootstrap-main">
-            <span className="auth-skeleton auth-skeleton-kicker" />
-            <span className="auth-skeleton auth-skeleton-title" />
-            <span className="auth-skeleton auth-skeleton-description" />
-            <div className="auth-bootstrap-blocks">
-              <span className="auth-skeleton auth-skeleton-block large" />
-              <span className="auth-skeleton auth-skeleton-block" />
-              <span className="auth-skeleton auth-skeleton-block" />
-            </div>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
-  return (
-    <main className="auth-bootstrap-screen" role="alert" aria-live="polite">
-      <section className="auth-bootstrap-panel">
-        <div className="auth-bootstrap-brand">
-          <span className="brand-mark">
-            <img src="/icon.svg" alt="" />
-          </span>
-          <span>知库</span>
-        </div>
-        {error ? (
-          <>
-            <h1>服务暂时无法连接</h1>
-            <p>{error}</p>
-            <button className="primary auth-bootstrap-action" onClick={onRetry}>
-              <RefreshCw size={16} />
-              重试连接
-            </button>
-          </>
-        ) : null}
-      </section>
-    </main>
-  );
+  return error
+    ? <FullScreenLoader label="服务暂时无法连接" detail={error} error={error} onRetry={onRetry} />
+    : <FullScreenLoader />;
 }
 export function AuthBoundary({ children }: { children: ReactNode }) {
   const pathname = usePathname();

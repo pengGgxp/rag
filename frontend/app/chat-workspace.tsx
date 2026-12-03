@@ -71,6 +71,7 @@ type Library = {
   name: string;
   description?: string | null;
   document_count: number;
+  status: string;
 };
 type Citation = {
   content_origin?: string;
@@ -322,9 +323,15 @@ function AnswerMarkdown({
 export function ChatWorkspace({
   libraries,
   conversationId,
+  libraryId,
+  libraryLoading,
+  libraryError,
 }: {
   libraries: Library[];
   conversationId: string | null;
+  libraryId: string | null;
+  libraryLoading: boolean;
+  libraryError: boolean;
 }) {
   const router = useRouter();
   const { session } = useAuth();
@@ -491,9 +498,12 @@ export function ChatWorkspace({
   const restoredModelFor = useRef<string | null>(null);
   const cache = useRef(new Map<string, Conversation>());
   const draftPrefix = `rag-chat-draft:${session.user.id}:`;
+  const draftRouteKey = draftPrefix + (conversationId ?? (libraryId ? `new-library:${libraryId}` : "new"));
+  const draftLibrary = libraryId ? libraries.find(item => item.id === libraryId && item.status !== "archived") : undefined;
+  const libraryEntryBlocked = !!libraryId && (libraryLoading || libraryError || !draftLibrary);
   const [heldScope, setHeldScope] = useState("");
   const [held, setHeld] = useState<HeldInput[]>([]);
-  const inputScope = `${draftPrefix}${conversation?.id ?? "new"}:pending`;
+  const inputScope = conversation ? `${draftPrefix}${conversation.id}:pending` : `${draftRouteKey}:pending`;
   const heldInputs = heldScope === inputScope ? held : [];
   useEffect(() => {
     let items: HeldInput[] = [];
@@ -508,7 +518,8 @@ export function ChatWorkspace({
       else sessionStorage.removeItem(inputScope);
     } catch { /* Storage is optional. */ }
   }, [held, heldScope, inputScope]);
-  const draftKey = useRef(draftPrefix + (conversationId ?? "new"));
+  const draftKey = useRef(draftRouteKey);
+  const librarySeed = useRef<string | null>(null);
   const draftReady = useRef(false);
   const draftSending = useRef(false);
   const cacheScope = useRef(draftPrefix);
@@ -547,7 +558,7 @@ export function ChatWorkspace({
   const targetMessage = searchParams.get("message");
   const [highlightedMessage, setHighlightedMessage] = useState<string | null>(null);
   function saveDraft() {
-    if (!draftReady.current) return;
+    if (!draftReady.current || librarySeed.current === draftKey.current) return;
     liveDraft.current = { ...liveDraft.current, scroll: scrollArea.current?.scrollTop ?? liveDraft.current.scroll,
       follow: follow.current };
     if (!draftSending.current) try { sessionStorage.setItem(draftKey.current, JSON.stringify(liveDraft.current)); } catch { /* Full storage must not block chatting. */ }
@@ -557,7 +568,7 @@ export function ChatWorkspace({
   const persistDraft = useRef(saveDraft);
   persistDraft.current = saveDraft;
   useEffect(() => {
-    if (draftKey.current === draftPrefix + (conversationId ?? "new")) saveDraft();
+    if (draftKey.current === draftRouteKey) saveDraft();
   }, [question, documentMentions, attachments.ready.map(item => item.id).join(",")]);
   useEffect(() => {
     const save = () => persistDraft.current();
@@ -716,16 +727,19 @@ export function ChatWorkspace({
     setAsking(false);
     setPhase("");
     setBrowserReconnecting(false);
-    draftKey.current = draftPrefix + (conversationId ?? "new");
+    draftKey.current = draftRouteKey;
     let draft: typeof liveDraft.current | null = null;
     try { draft = JSON.parse(sessionStorage.getItem(draftKey.current) ?? "null"); } catch { /* Ignore malformed local drafts. */ }
-    // Persist the restored snapshot while React applies the matching input state.
-    liveDraft.current = { text: typeof draft?.text === "string" ? draft.text : "",
-      mentions: Array.isArray(draft?.mentions) ? draft.mentions : [],
+    // 有草稿就恢复原样，不把已删除的提及再次插入。
+    librarySeed.current = libraryId && !draft ? draftRouteKey : null;
+    const text = typeof draft?.text === "string" ? draft.text : "";
+    const mentions = Array.isArray(draft?.mentions) ? draft.mentions : [];
+    liveDraft.current = { text, mentions,
       attachments: Array.isArray(draft?.attachments) ? draft.attachments : [],
       scroll: draft?.scroll ?? 0, follow: draft?.follow ?? true };
-    setQuestion(typeof draft?.text === "string" ? draft.text : "");
-    setDocumentMentions(Array.isArray(draft?.mentions) ? draft.mentions : []);
+    setQuestion(text);
+    setDocumentMentions(mentions);
+    setCaret(text.length);
     attachments.restore(Array.isArray(draft?.attachments) ? draft.attachments : []);
     draftReady.current = true;
     setPreview(null);
@@ -756,7 +770,19 @@ export function ChatWorkspace({
         if (!controller.signal.aborted && epoch.current === currentEpoch) setLoading(false);
       });
     return () => controller.abort();
-  }, [conversationId, reloadAttempt, draftPrefix]);
+  }, [conversationId, reloadAttempt, draftPrefix, draftRouteKey, libraryId]);
+  useLayoutEffect(() => {
+    if (!draftLibrary || libraryEntryBlocked || librarySeed.current !== draftRouteKey) return;
+    const mention = { kind: "knowledge_base" as const, id: draftLibrary.id, name: draftLibrary.name };
+    const token = mentionToken(mention);
+    const text = `${token} `;
+    const mentions = [{ ...mention, start: 0, end: token.length }];
+    librarySeed.current = null;
+    liveDraft.current = { ...liveDraft.current, text, mentions };
+    setQuestion(text);
+    setDocumentMentions(mentions);
+    setCaret(text.length);
+  }, [draftLibrary, draftRouteKey, libraryEntryBlocked]);
   useLayoutEffect(() => {
     const position = pendingScroll.current;
     const area = scrollArea.current;
@@ -854,6 +880,12 @@ export function ChatWorkspace({
 
   function newChat() {
     saveDraft();
+    if (libraryId) {
+      setDraftExtensions(null);
+      setSidebar(false);
+      router.push("/?chat=1", { scroll: false });
+      return;
+    }
     setDraftExtensions(null);
     ++epoch.current;
     generation.current?.controller.abort();
@@ -995,11 +1027,13 @@ export function ChatWorkspace({
   async function send(queued?: HeldInput) {
     const input = queued?.text ?? question;
     const turnAttachments = queued ? queued.attachments ?? [] : attachments.ready;
+    const sourceDraftKey = draftKey.current;
     if (
       sending.current || stopping.current || extensionBusy || !!conversationError ||
       modelLoading || !!modelError || thinkingStale || !modelOptions?.providers.some(item => item.id === modelId && item.available) ||
-      loading ||
-      (!input.trim() && !turnAttachments.length) || (!queued && attachments.blocked) ||
+      loading || libraryEntryBlocked ||
+      (!queued && !hasQuestion && !turnAttachments.length) ||
+      (queued && !input.trim() && !turnAttachments.length) || (!queued && attachments.blocked) ||
       (!queued && tooManyMentions) ||
       (turnAttachments.some(item => item.kind === "image") && !selectedModel?.supports_images) ||
       conversation?.active_request_id
@@ -1035,7 +1069,7 @@ export function ChatWorkspace({
         setConversation(current);
         viewRef.current = current;
         try { sessionStorage.setItem(draftPrefix + current.id, JSON.stringify(liveDraft.current)); } catch { /* Optional persistence. */ }
-        try { sessionStorage.removeItem(draftPrefix + "new"); } catch { /* Optional persistence. */ }
+        try { sessionStorage.removeItem(sourceDraftKey); } catch { /* Optional persistence. */ }
         draftKey.current = draftPrefix + current.id;
         router.replace(`/?conversation=${encodeURIComponent(current.id)}`, {
           scroll: false,
@@ -1338,6 +1372,9 @@ export function ChatWorkspace({
   const activeTurn = conversation?.active_request_id ?? generation.current?.requestId;
   const draftReferencesDisabled = loading || (running && !conversation?.active_request_id);
   const tooManyMentions = new Set(documentMentions.map(item => `${item.kind}:${item.id}`)).size > 8;
+  const hasQuestion = libraryId
+    ? mentionRanges(question, documentMentions).some(part => !part.mention && !!part.text.trim())
+    : !!question.trim();
   const canFollowUp = !!conversation?.active_request_id && contextInfo.status !== "running"
     && (!!question.trim() || !!attachments.ready.length) && !attachments.blocked && !tooManyMentions
     && (!attachments.hasImages || !!selectedModel?.supports_images);
@@ -1743,6 +1780,9 @@ export function ChatWorkspace({
             <DraftAttachments items={attachments.items} disabled={draftReferencesDisabled}
               onRemove={attachments.remove} onRetry={item => void attachments.retry(item)} />
             {attachments.limitError && <p className="chat-attachment-warning" role="alert">{attachments.limitError}</p>}
+            {libraryEntryBlocked && <p className="chat-attachment-warning" role="status">
+              {libraryLoading ? "正在确认知识库…" : libraryError ? "暂时无法确认知识库，请刷新后重试。" : "该知识库不可用于问答，可新建普通对话。"}
+            </p>}
             {tooManyMentions && <p className="chat-attachment-warning" role="alert">每条消息最多可以提及 8 项资料。</p>}
             {attachments.hasImages && !selectedModel?.supports_images &&
               <p className="chat-attachment-warning" role="alert">当前模型不支持图片，请选择支持图片的模型。</p>}
@@ -1788,7 +1828,7 @@ export function ChatWorkspace({
               placeholder="输入消息，@ 引用资料，/ 命令与扩展"
               rows={2}
               value={question}
-              disabled={loading || extensionBusy}
+              disabled={loading || extensionBusy || libraryEntryBlocked}
               onChange={(event) => { const value = event.target.value; const position = event.target.selectionStart; setQuestion(value); setCaret(position); setDocumentMentions(items => pruneMentions(question, value, position, items)); }}
               onSelect={event => setCaret(event.currentTarget.selectionStart)}
               onScroll={event => { const overlay = event.currentTarget.parentElement?.querySelector<HTMLElement>(".composer-mention-overlay"); if (overlay) overlay.scrollTop = event.currentTarget.scrollTop; }}
@@ -1858,7 +1898,7 @@ export function ChatWorkspace({
                   title="发送问题"
                   aria-label="发送问题"
                   disabled={
-                    (!question.trim() && !attachments.ready.length) || attachments.blocked || tooManyMentions ||
+                    (!hasQuestion && !attachments.ready.length) || libraryEntryBlocked || attachments.blocked || tooManyMentions ||
                     (attachments.hasImages && !selectedModel?.supports_images) ||
                     loading || extensionBusy || !!conversationError || modelLoading || !!modelError || thinkingStale ||
                     !modelOptions?.providers.some(item => item.id === modelId && item.available)

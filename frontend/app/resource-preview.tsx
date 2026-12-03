@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronLeft, ChevronRight, Download, File, FileText, ImageIcon, Loader2, Maximize, Minus, Plus, RotateCcw } from "lucide-react";
 import { downloadFile } from "./api";
 import { Modal } from "./modal";
+import * as Tabs from "../components/ui/tabs";
 import { Tooltip } from "../components/ui/tooltip";
 import { FileReaderSession, fileDownload, type FileReference } from "./file-preview-access";
 import { pdfPreviewError } from "./pdf-preview-error";
@@ -132,7 +133,9 @@ function PdfPage({ reader, page, zoom, onCount, onError }: PageProps) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null), [width, setWidth] = useState(700), [busy, setBusy] = useState(true);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(100, entry.contentRect.width - 48)));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.max(100, entry.contentRect.width - 48));
+    });
     if (host.current) observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
@@ -174,7 +177,9 @@ function OfficePage({ reader, page, zoom, onCount, onError }: PageProps) {
   const [doc, setDoc] = useState<OfficePages | null>(null), [width, setWidth] = useState(700);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(100, entry.contentRect.width - 32)));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.max(100, entry.contentRect.width - 32));
+    });
     if (host.current) observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
@@ -196,7 +201,15 @@ function OfficePage({ reader, page, zoom, onCount, onError }: PageProps) {
   </div> : <div className="resource-reader-empty" role="status"><Loader2 size={22} className="spin" />正在打开文档</div>}</div>;
 }
 
-type ViewerProps = { file: FileReference; scope: string; onClose: () => void; restoreFocusSelector?: string; alternate?: ReactNode; initialPage?: number };
+type ViewerProps = {
+  file: FileReference;
+  scope: string;
+  onClose: () => void;
+  restoreFocusSelector?: string;
+  initialPage?: number;
+  renderParsedView?: (active: boolean) => ReactNode;
+  fileMeta?: { type: string; size: string };
+};
 export function FilePreview(props: ViewerProps) {
   return <FileViewer key={`${props.scope}:${props.file.type}:${props.file.id}`} {...props} />;
 }
@@ -212,7 +225,9 @@ function formatBytes(value: number) {
   return `${value} B`;
 }
 
-function FileViewer({ file, scope, onClose, restoreFocusSelector, alternate, initialPage = 1 }: ViewerProps) {
+function FileViewer({ file, scope, onClose, restoreFocusSelector, renderParsedView, fileMeta, initialPage = 1 }: ViewerProps) {
+  const [view, setView] = useState("original");
+  const parsed = view === "parsed";
   const [attempt, setAttempt] = useState(0), [error, setError] = useState(""), [url, setUrl] = useState(""), [text, setText] = useState<string | null>(null), [truncated, setTruncated] = useState(false);
   const [page, setPage] = useState(initialPage), [count, setCount] = useState(0), [zoom, setZoom] = useState(1), [downloadError, setDownloadError] = useState("");
   const { reader, error: accessError } = useFileSession(file, scope, attempt);
@@ -238,7 +253,8 @@ function FileViewer({ file, scope, onClose, restoreFocusSelector, alternate, ini
   const kind = reader?.access.kind, paged = kind === "pdf" || kind === "docx" || kind === "pptx";
   const failure = accessError || error;
   const name = file.name.split("/").pop() || file.name;
-  const meta = reader ? [kindLabel[kind ?? ""] ?? "文件", formatBytes(reader.access.size_bytes)].filter(Boolean).join(" · ") : "";
+  const meta = (reader ? [kindLabel[kind ?? ""] ?? "文件", formatBytes(reader.access.size_bytes)]
+    : [fileMeta?.type, fileMeta?.size]).filter(Boolean).join(" · ");
   const download = <button type="button" className="file-download" aria-label="下载原文件"
     onClick={() => void downloadFile(fileDownload(file), file.name).catch(() => setDownloadError("下载失败，请重试"))}>
     <Download size={17} aria-hidden="true" /><span>下载原文件</span></button>;
@@ -246,14 +262,12 @@ function FileViewer({ file, scope, onClose, restoreFocusSelector, alternate, ini
     {paged && <><Tool label="上一页" disabled={page <= 1 || !count} onClick={() => setPage(value => value - 1)}><ChevronLeft size={18} /></Tool><span className="file-page-count">{page} / {count || "—"}</span><Tool label="下一页" disabled={page >= count} onClick={() => setPage(value => value + 1)}><ChevronRight size={18} /></Tool></>}
     {(paged || kind === "image") && <><span className="file-tool-divider" aria-hidden="true" /><Tool label="缩小" disabled={zoom <= .25} onClick={() => setZoom(value => Math.max(.25, value - .25))}><Minus size={18} /></Tool><span className="file-zoom">{Math.round(zoom * 100)}%</span><Tool label="放大" disabled={zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + .25))}><Plus size={18} /></Tool><Tool label="适应窗口" onClick={() => { setZoom(1); setDrag({ x: 0, y: 0 }); }}><Maximize size={18} /></Tool></>}
   </div>;
-  // 无法打开时只保留状态区的下载与重试，避免头部的缩放工具和第二个下载入口成为噪声。
-  const actions = failure || !reader ? undefined : <div className="file-viewer-header-actions">{tools}<span className="file-viewer-divider" aria-hidden="true" />{download}</div>;
-  return <Modal title={name} wide onClose={onClose} restoreFocusSelector={restoreFocusSelector}
-    subtitle={meta || undefined}
-    initialFocusSelector='.modal-heading button[aria-label="关闭"]'
-    headerActions={actions}>
-    <div className={`file-viewer ${kind === "unsupported" ? "file-viewer-unsupported" : ""}`}>
-      {alternate}
+  // 原件不可读时，下载操作只在原件状态区显示一次；解析页保留原件下载入口。
+  const actions = parsed
+    ? <div className="file-viewer-header-actions">{download}</div>
+    : failure || !reader || (renderParsedView && kind === "unsupported") ? undefined
+      : <div className="file-viewer-header-actions">{tools}<span className="file-viewer-divider" aria-hidden="true" />{download}</div>;
+  const original = <>
       {failure ? <div className="file-viewer-state" role="alert">
         <span className="file-viewer-state-icon"><FileText size={26} strokeWidth={1.4} aria-hidden="true" /></span>
         <p className="file-viewer-state-title">文件暂时无法打开</p>
@@ -283,8 +297,26 @@ function FileViewer({ file, scope, onClose, restoreFocusSelector, alternate, ini
                     <span className="file-viewer-skeleton" aria-hidden="true" />
                     <p><Loader2 size={16} className="spin" aria-hidden="true" />正在打开文件</p>
                   </div>}
+  </>;
+  return <Modal title={name} wide onClose={onClose} restoreFocusSelector={restoreFocusSelector}
+    subtitle={meta || undefined}
+    initialFocusSelector={renderParsedView ? '.file-viewer-tabs [data-state="active"]' : '.modal-heading button[aria-label="关闭"]'}
+    headerActions={actions}>
+    {renderParsedView ? (
+      <Tabs.Root className="file-viewer file-viewer-with-tabs" value={view} onValueChange={setView} activationMode="manual">
+        <Tabs.List className="file-viewer-tabs" aria-label="文档查看方式">
+          <Tabs.Trigger value="original">原文件</Tabs.Trigger>
+          <Tabs.Trigger value="parsed">解析文本</Tabs.Trigger>
+        </Tabs.List>
+        {/* 保留原件画布与滚动容器，切回时不重建 PDF 或 Office 预览。 */}
+        <Tabs.Content className="file-viewer-pane" value="original" forceMount hidden={parsed}>{original}</Tabs.Content>
+        <Tabs.Content className="file-viewer-pane" value="parsed" forceMount hidden={!parsed}>{renderParsedView(parsed)}</Tabs.Content>
+        {downloadError && <p className="file-download-error" role="alert">{downloadError}</p>}
+      </Tabs.Root>
+    ) : <div className={`file-viewer ${kind === "unsupported" ? "file-viewer-unsupported" : ""}`}>
+      {original}
       {downloadError && <p className="file-download-error" role="alert">{downloadError}</p>}
-    </div>
+    </div>}
   </Modal>;
 }
 

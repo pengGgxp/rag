@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ChatWorkspace } from "./chat-workspace";
 import { Modal } from "./modal";
 import { FilePreview } from "./resource-preview";
@@ -8,12 +9,13 @@ import { useAuth } from "./auth";
 import { RetrievalPanel } from "./retrieval-panel";
 import { useUiStore } from "./ui-store";
 import { WorkspaceNavigation, WorkspaceShell } from "./workspace-shell";
-import { KnowledgeCatalogPanel, KnowledgeNavigation } from "./knowledge-navigation";
+import { KnowledgeNavigation } from "./knowledge-navigation";
 import { WorkspaceHeader, WorkspaceSkeleton } from "./workspace-header";
 import { useDocumentUploads } from "./document-uploads";
 import { documentIssue, documentRetryLabel, viewFromParams, workspaceScreen } from "./workspace-types";
 import { bytes as formatBytes } from "./storage-types";
 import { DocumentTableSkeleton } from "../features/knowledge/document-table-skeleton";
+import { ParsedDocumentView } from "../features/knowledge/parsed-document-view";
 import { cacheDocuments, cacheLibraries, readCachedDocuments, readCachedLibraries } from "../features/knowledge/workspace-cache";
 import type {
   Health,
@@ -28,7 +30,10 @@ import { AnimatePresence } from "motion/react";
 import { Motion, springPress, springToast } from "../components/ui/motion";
 import { transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { FilterMenu } from "../components/ui/filter-menu";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { SelectionHighlight, SelectionHighlightItem, moveSelectionFocus } from "../components/ui/selection-list";
+import { Tooltip } from "../components/ui/tooltip";
+import { spring } from "@animate-ui/react/utils/motion";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Archive,
@@ -41,6 +46,7 @@ import {
   Layers3,
   Loader2,
   MessageSquare,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -71,6 +77,219 @@ function extension(filename: string) {
   return filename.split(".").pop()?.toUpperCase() ?? "FILE";
 }
 
+/**
+ * 把时间格式化为元数据带里的短日期。
+ *
+ * 当年内的日期省略年份，避免「最近检索 2026-12-01」占用过宽；
+ * 跨年时保留年份，防止读者误判时间。
+ *
+ * Args:
+ *   value: ISO 时间字符串。
+ *
+ * Returns:
+ *   形如「12-01」或「2025-12-01」的短日期。
+ */
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() === new Date().getFullYear()
+    ? `${month}-${day}`
+    : `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * 知识库目录的标签筛选。
+ *
+ * 标签是多选、可叠加、可清空的筛选条件，按面板条目的判定标准属于「筛选」而非
+ * 「位置」，因此放在主区工具栏而不是左侧导航面板。选中项用 aria-pressed 暴露，
+ * 计数表示拥有该标签的知识库数量；没有标签时不占位。
+ */
+function TagFilter({
+  tags,
+  selected,
+  loading,
+  onToggle,
+  onClear,
+}: {
+  tags: { name: string; count: number }[];
+  selected: string[];
+  loading: boolean;
+  onToggle: (tag: string) => void;
+  onClear: () => void;
+}) {
+  if (loading && !tags.length) return null;
+  if (!tags.length) return null;
+  return (
+    <div className="tag-filter" role="group" aria-label="按标签筛选">
+      {tags.map(({ name, count }) => {
+        const active = selected.includes(name);
+        return (
+          <button
+            key={name}
+            type="button"
+            className={active ? "tag-filter-chip selected" : "tag-filter-chip"}
+            aria-pressed={active}
+            title={`${name}（${count}）`}
+            onClick={() => onToggle(name)}
+          >
+            <span>{name}</span>
+            <span className="tag-filter-count">{count}</span>
+          </button>
+        );
+      })}
+      {selected.length > 0 && (
+        <button type="button" className="tag-filter-clear" onClick={onClear}>清除筛选</button>
+      )}
+    </div>
+  );
+}
+
+type DocumentAction = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  run: () => void;
+};
+
+/**
+ * 文档行操作菜单。
+ *
+ * 把过去常驻在行尾的多个图标收成一个「更多」入口，避免每行出现 3–5 个
+ * 同等权重的按钮。菜单沿用现有 Modal 锚定模式：定位、外部点击、Escape
+ * 与焦点返回都由 Dialog 承担，条目使用 SelectionHighlight 的滑动高亮与
+ * 方向键导航。危险操作始终排在最后。
+ *
+ * Args:
+ *   doc: 当前行文档，用于生成无障碍名称。
+ *   trash: 当前是否在回收站视图，决定「恢复」还是「移至回收站」。
+ *   busy: 是否正在执行其它操作，用于禁用条目。
+ *   canEdit: 当前账号是否可编辑，只读时隐藏写操作。
+ *   onPreview/onDelete/onRetry/onCancel/onReplace: 各动作回调。
+ */
+function DocumentRowMenu({
+  doc,
+  trash,
+  busy,
+  canEdit,
+  onPreview,
+  onDelete,
+  onRetry,
+  onCancel,
+  onReplace,
+}: {
+  doc: SourceDocument;
+  trash: boolean;
+  busy: boolean;
+  canEdit: boolean;
+  onPreview: () => void;
+  onDelete: () => void;
+  onRetry: () => void;
+  onCancel: () => void;
+  onReplace: () => void;
+}) {
+  const triggerId = `document-actions-${doc.id}`;
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const jobState = doc.job?.state;
+  const retryable = !!doc.job && ["failed", "cancelled"].includes(jobState ?? "")
+    && doc.job.failure?.code !== "needs_reconciliation"
+    && (jobState === "cancelled" || doc.job.failure?.retryable !== false);
+  const running = !!doc.job && ["queued", "running"].includes(jobState ?? "");
+
+  const actions: DocumentAction[] = [
+    { key: "preview", label: "查看原文", icon: <BookOpen size={15} />, run: onPreview },
+  ];
+  if (!trash && canEdit) {
+    if (retryable) actions.push({ key: "retry", label: "重试处理", icon: <RotateCcw size={15} />, disabled: busy, run: onRetry });
+    if (running) actions.push({ key: "cancel", label: "取消处理", icon: <XCircle size={15} />, disabled: busy, run: onCancel });
+    actions.push({
+      key: "replace",
+      label: "替换原件",
+      icon: <Upload size={15} />,
+      disabled: busy || !doc.content_hash,
+      run: onReplace,
+    });
+  }
+  if (canEdit) {
+    actions.push({
+      key: "delete",
+      label: trash ? "恢复文档" : "移至回收站",
+      icon: trash ? <RotateCcw size={15} /> : <Trash2 size={15} />,
+      danger: !trash,
+      disabled: busy,
+      run: onDelete,
+    });
+  }
+  const firstAction = actions[0]?.key ?? "preview";
+
+  return <>
+    <Tooltip content="更多操作">
+      <button
+        type="button"
+        id={triggerId}
+        className="icon-button document-row-menu-trigger"
+        aria-label={`${doc.filename} 的更多操作`}
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onClick={(event) => {
+          setHovered(null);
+          const target = event.currentTarget;
+          setAnchor((open) => (open ? null : target));
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" || anchor) return;
+          event.preventDefault();
+          setAnchor(event.currentTarget);
+        }}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+    </Tooltip>
+    {anchor && (
+      <Modal
+        title={`${doc.filename} 的操作`}
+        anchor={anchor}
+        anchorWidth={176}
+        anchorAlign="end"
+        anchorMotion="menu"
+        initialFocusSelector='[role="menuitem"]:not(:disabled)'
+        restoreFocusSelector={`[id="${triggerId}"]`}
+        onClose={() => setAnchor(null)}
+      >
+        <SelectionHighlight value={hovered ?? firstAction} onValueChange={setHovered}>
+          <div
+            className="document-row-menu"
+            role="menu"
+            aria-label={`${doc.filename} 的操作`}
+            onKeyDown={(event) => { if (moveSelectionFocus(event, '[role="menuitem"]:not(:disabled)')) setHovered(null); }}
+          >
+            {actions.map((action) => (
+              <SelectionHighlightItem key={action.key} value={action.key}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={action.key === firstAction ? 0 : -1}
+                  className={action.danger ? "document-row-menu-item danger" : "document-row-menu-item"}
+                  disabled={action.disabled}
+                  onFocus={() => setHovered(action.key)}
+                  onClick={() => { setAnchor(null); action.run(); }}
+                >
+                  {action.icon}
+                  <span>{action.label}</span>
+                </button>
+              </SelectionHighlightItem>
+            ))}
+          </div>
+        </SelectionHighlight>
+      </Modal>
+    )}
+  </>;
+}
+
 export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: viewProp, screen: screenProp }: {
   /** 路径段给出的知识库 ID；未提供时兼容旧的 `?library=` 参数。 */
   libraryId?: string;
@@ -91,18 +310,19 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
   const uploads = useDocumentUploads();
   const canEdit = true;
   const [libraries, setLibraries] = useState<KnowledgeBase[]>(() => readCachedLibraries(cacheScope) ?? []);
-  const selectedId = libraryIdProp ?? params.get("library") ?? "";
+  const screen: WorkspaceScreen = screenProp ?? workspaceScreen(params);
+  const chatLibraryId = screen === "chat" && !params.get("conversation") ? params.get("library") : null;
+  const selectedId = libraryIdProp ?? (screen === "knowledge" ? params.get("library") ?? "" : "");
   const cachedDocuments = selectedId ? readCachedDocuments(cacheScope, selectedId) : undefined;
   const [documents, setDocuments] = useState<SourceDocument[]>(() => cachedDocuments ?? []);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
-  const screen: WorkspaceScreen = screenProp ?? workspaceScreen(params);
   useEffect(() => {
     if (pathname === "/" && params.has("extensions")) router.replace("/extensions", { scroll: false });
   }, [pathname, params, router]);
   // 旧入口（/?library=…&view=…、/?catalog=1）重定向到路径式地址，保留深链参数。
   useEffect(() => {
-    if (screenProp || pathname !== "/") return;
+    if (screenProp || pathname !== "/" || screen === "chat") return;
     const library = params.get("library");
     if (!library && !params.has("catalog")) return;
     const next = new URLSearchParams(params.toString());
@@ -112,7 +332,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       ? `/knowledge/${library}/${viewFromParams(params.get("view"))}`
       : "/knowledge";
     router.replace(`${target}${query ? `?${query}` : ""}`, { scroll: false });
-  }, [screenProp, pathname, params, router]);
+  }, [screenProp, pathname, params, router, screen]);
   const requestedView = params.get("view");
   const view: KnowledgeView = viewProp ?? viewFromParams(requestedView);
   useEffect(() => {
@@ -126,6 +346,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
   const [librarySearch, setLibrarySearch] = useState("");
   // 目录页的标签筛选与搜索叠加生效；切换路由后随目录页重新挂载而复位。
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  /** 目录页状态筛选：与搜索、标签并列叠加。 */
+  const [statusFilter, setStatusFilter] = useState<"all" | "ready" | "archived">("all");
   const toggleTag = useCallback((tag: string) => {
     const normalized = tag.trim();
     if (!normalized) return;
@@ -133,6 +355,18 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       ? current.filter((item) => item !== normalized)
       : [...current, normalized]);
   }, []);
+  /** 标签聚合：按知识库数量降序，计数表示拥有该标签的库数。 */
+  const libraryTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const library of libraries) {
+      for (const rawTag of library.tags) {
+        const tag = rawTag.trim();
+        if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts, ([name, count]) => ({ name, count }))
+      .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "zh-Hans-CN"));
+  }, [libraries]);
   const [documentSearch, setDocumentSearch] = useState("");
   const [trash, setTrash] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -164,7 +398,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     error?: boolean;
   } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [sourcePreview, setSourcePreview] = useState<SourceDocument | null>(null);
+  const [sourcePreview, setSourcePreview] = useState<{ document: SourceDocument; trigger: string } | null>(null);
   const selectedRef = useRef(selectedId);
   const documentRequest = useRef(0);
   selectedRef.current = selectedId;
@@ -448,48 +682,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       setBusy(false);
     }
   }
-  async function showDocument(doc: SourceDocument) {
-    setSourcePreview(doc);
-  }
-  async function showParsedDocument(doc: SourceDocument) {
-    setPreview({
-      id: doc.id,
-      filename: doc.filename,
-      text: "正在加载解析内容…",
-      detail: `${extension(doc.filename)} · ${formatBytes(doc.size_bytes)}${doc.parser_name ? ` · ${doc.parser_name}` : ""}`,
-      error: documentIssue(doc),
-    });
-    try {
-      const preview = await request<{
-        id: string;
-        filename: string;
-        parser_name?: string | null;
-        content_origin?: string;
-        parsed_text?: string | null;
-        error_detail?: string | null;
-        failure?: { message: string } | null;
-      }>(`/documents/${doc.id}/preview`);
-      setPreview((current) =>
-        current?.id === doc.id
-          ? {
-              ...current,
-              text: preview.parsed_text || "暂无解析内容",
-              detail: `${extension(preview.filename)} · ${formatBytes(doc.size_bytes)}${preview.content_origin === "ai_assisted" ? " · AI 辅助生成" : ""}`,
-              error: preview.failure?.message || preview.error_detail || current.error,
-            }
-          : current,
-      );
-    } catch (error) {
-      setPreview((current) =>
-        current?.id === doc.id
-          ? {
-              ...current,
-              text: "无法加载解析内容",
-              error: error instanceof Error ? error.message : "预览加载失败",
-            }
-          : current,
-      );
-    }
+  function showDocument(doc: SourceDocument, trigger = `[data-document-preview="${doc.id}"]`) {
+    setSourcePreview({ document: doc, trigger });
   }
   const linkedDocument = params.get("document");
   const openedLinkedDocument = useRef("");
@@ -501,15 +695,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       void showDocument(doc);
     }
   }, [linkedDocument, documents, selectedId, screen]);
-  function openLibrary(
-    id: string,
-    destination: "knowledge" | "chat" = "knowledge",
-  ) {
+  function openLibrary(id: string) {
     setSidebarOpen(false);
-    if (destination === "chat") {
-      router.push(`/?chat=1&library=${id}`, { scroll: false });
-      return;
-    }
     router.push(`/knowledge/${id}/documents`, { scroll: false });
   }
   // 已加载过的知识库元数据可以直接复用：SPA 切换目标时保留旧内容，等刷新后再判断不可访问。
@@ -530,48 +717,33 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       .join(" ")
       .toLowerCase()
       .includes(librarySearch.toLowerCase());
+    // 状态筛选与搜索、标签并列叠加：全部 / 可用 / 已归档。
+    const matchesStatus = statusFilter === "all" || item.status === statusFilter;
     // 同一分面内的多个标签按「任一命中」处理：多选扩大而不是收窄目录结果。
     const matchesTags = !selectedTags.length ||
       item.tags.some((tag) => selectedTags.includes(tag.trim()));
-    return matchesSearch && matchesTags;
+    return matchesSearch && matchesTags && matchesStatus;
   });
 
   return (
     <>
       <WorkspaceShell screen={screen}>
       {screen === "chat" ? (
-        <ChatWorkspace libraries={libraries} conversationId={params.get("conversation")} />
+        <ChatWorkspace libraries={libraries} conversationId={params.get("conversation")} libraryId={chatLibraryId}
+          libraryLoading={libraryLoading} libraryError={!!libraryError} />
       ) : <>
       <WorkspaceNavigation>
-        {screen === "catalog" ? (
-          <KnowledgeCatalogPanel
-            libraries={libraries}
-            selectedTags={selectedTags}
-            loading={libraryLoading}
-            onToggleTag={toggleTag}
-            onClearTags={() => setSelectedTags([])}
-            onPlaceholderCategory={(name) => setNotice({ text: `「${name}」分类待开放` })}
-          />
-        ) : (
+        {screen !== "catalog" && (
           <KnowledgeNavigation
             screen={screen}
-            view={view}
             selected={selected}
-            libraries={libraries}
             filteredLibraries={filteredLibraries}
-            activeDocumentCount={activeDocuments.length}
-          documentsLoading={loading}
             librarySearch={librarySearch}
             libraryLoading={libraryLoading}
             canEdit={canEdit}
             onCatalog={() => {
               router.push("/knowledge", { scroll: false });
               setSidebarOpen(false);
-            }}
-            onViewChange={(nextView) => {
-              setSidebarOpen(false);
-              if (selectedId) router.push(`/knowledge/${selectedId}/${nextView}`, { scroll: false });
-              if (nextView === "settings") void refreshHealth();
             }}
             onLibrarySearchChange={setLibrarySearch}
             onOpenLibrary={openLibrary}
@@ -580,17 +752,21 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
         )}
       </WorkspaceNavigation>
         <WorkspaceHeader title={screen === "catalog" ? "知识库" : selected?.name || "知识库"}
-          context={screen === "knowledge" ? ({ documents: "文档", retrieval: "检索测试", settings: "配置" }[view]) : undefined}
+          context={screen === "knowledge" && selected && selected.status !== "ready"
+            ? <span className={`library-status ${selected.status}`}>
+                {LIBRARY_STATUS[selected.status] || selected.status}
+              </span>
+            : undefined}
           actions={screen === "catalog" ? <button className="primary" disabled={!canEdit} onClick={() => openModal("create")}>
             <Plus size={16} />新建知识库
           </button> : selected && (
-            <button
-              className="secondary"
-              onClick={() => openLibrary(selectedId, "chat")}
-            >
-              <MessageSquare size={15} />
-              前往问答
-            </button>
+            selected.status === "archived" ? (
+              <button type="button" className="secondary" disabled title="知识库已归档，恢复后可用于问答">
+                <MessageSquare size={15} aria-hidden="true" />前往问答
+              </button>
+            ) : <Link className="secondary" href={`/?chat=1&library=${encodeURIComponent(selected.id)}`} scroll={false}>
+              <MessageSquare size={15} aria-hidden="true" />前往问答
+            </Link>
           )} />
         <div className="workspace-body">
         {libraryError && screen === "catalog" && <div className="workspace-request-error" role="alert">
@@ -608,25 +784,29 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
             <div className="catalog-toolbar">
               <span className="catalog-toolbar-summary">
                 全部知识库 <span className="count">{libraryLoading ? <span className="count-placeholder" aria-hidden="true" /> : filteredLibraries.length}</span>
-                {selectedTags.length > 0 && (
-                  <button
-                    type="button"
-                    className="catalog-filter-reset"
-                    onClick={() => setSelectedTags([])}
-                  >
-                    清除标签筛选
-                  </button>
-                )}
               </span>
-              <label className="search-field">
-                <Search size={15} />
-                <input
-                  aria-label="搜索知识库"
-                  placeholder="搜索知识库"
-                  value={librarySearch}
-                  onChange={(event) => setLibrarySearch(event.target.value)}
-                />
-              </label>
+              <div className="catalog-toolbar-actions">
+                {libraries.some((item) => item.status !== "ready") || statusFilter !== "all" ? (
+                  <FilterMenu label="状态" value={statusFilter} width={160}
+                    onChange={(value) => setStatusFilter(value as typeof statusFilter)}
+                    options={[
+                      { value: "all", label: "全部状态" },
+                      { value: "ready", label: "可用" },
+                      { value: "archived", label: "已归档" },
+                    ]} />
+                ) : null}
+                <TagFilter tags={libraryTags} selected={selectedTags} loading={libraryLoading}
+                  onToggle={toggleTag} onClear={() => setSelectedTags([])} />
+                <label className="search-field">
+                  <Search size={15} />
+                  <input
+                    aria-label="搜索知识库"
+                    placeholder="搜索知识库"
+                    value={librarySearch}
+                    onChange={(event) => setLibrarySearch(event.target.value)}
+                  />
+                </label>
+              </div>
             </div>
             {libraryLoading && !libraries.length && <WorkspaceSkeleton variant="cards" />}
             <Motion.div layout className="library-grid" aria-busy={libraryLoading}>
@@ -641,16 +821,23 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                   whileTap={springPress.whileTap}
                   transition={{ ...motionTransition.reveal, delay: Math.min(index, 5) * 0.045 }}
                 >
-                  <span className="catalog-library-icon">
-                    <BookOpen size={23} strokeWidth={1.7} />
-                  </span>
-                  <div className="library-card-title">
-                    <h2>{library.name}</h2>
-                    <span className={`library-status ${library.status}`}>
-                      {LIBRARY_STATUS[library.status] || library.status}
+                  <div className="library-card-head">
+                    <span className="catalog-library-icon">
+                      <BookOpen size={18} strokeWidth={1.8} />
+                    </span>
+                    <div className="library-card-title">
+                      <h2>{library.name}</h2>
+                      {library.status !== "ready" && (
+                        <span className={`library-status ${library.status}`}>
+                          {LIBRARY_STATUS[library.status] || library.status}
+                        </span>
+                      )}
+                    </div>
+                    <span className="library-card-count">
+                      {library.document_count} 份
                     </span>
                   </div>
-                  <p>{library.description || "暂无描述"}</p>
+                  {library.description && <p className="library-card-description">{library.description}</p>}
                   {library.tags.length > 0 && (
                     <div className="library-card-tags">
                       {library.tags.map((tag) => (
@@ -658,13 +845,6 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                       ))}
                     </div>
                   )}
-                  <span className="library-card-footer">
-                    <span>
-                      <FileText size={14} />
-                      {library.document_count} 份文档
-                    </span>
-                    <ChevronRight size={16} />
-                  </span>
                 </Motion.button>
               ))}
             </Motion.div>
@@ -676,35 +856,74 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
               >
                 <BookOpen size={30} />
                 <h2>
-                  {librarySearch || selectedTags.length
+                  {librarySearch || selectedTags.length || statusFilter !== "all"
                       ? "没有匹配的知识库"
-                      : "暂无知识库"}
+                      : "还没有知识库"}
                 </h2>
+                {librarySearch || selectedTags.length || statusFilter !== "all" ? (
+                  <button type="button" className="text-button"
+                    onClick={() => { setLibrarySearch(""); setSelectedTags([]); setStatusFilter("all"); }}>
+                    清除筛选
+                  </button>
+                ) : (
+                  <button type="button" className="primary" disabled={!canEdit}
+                    onClick={() => openModal("create")}>
+                    <Plus size={16} />新建知识库
+                  </button>
+                )}
               </Motion.div>
             )}
           </Motion.section>
         ) : selected ? (
           <>
+            {/* 知识库身份只在壳体标题栏出现一次；主区这里只放一行元数据，
+                与工具栏、表格共用同一条左轴，不再用图标块冒充标题。 */}
             <Motion.div
-              className="page-heading"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={motionTransition.reveal}
+              className="library-meta"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={motionTransition.fade}
             >
-              <div className="library-symbol">
-                <BookOpen size={25} strokeWidth={1.6} />
-              </div>
-              <div>
-                <div className="title-line">
-                  <span className={`subtle-label library-status ${selected.status}`}>
-                    {LIBRARY_STATUS[selected.status] || selected.status}
-                  </span>
-                </div>
-                <p>
-                  {selected.description || `${selected.document_count} 份文档`}
-                </p>
-              </div>
+              <p className="library-meta-description" title={selected.description || undefined}>
+                {selected.description || "暂无描述"}
+              </p>
+              <p className="library-meta-stats">
+                <span>{selected.document_count} 份文档</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {selected.last_retrieval_at
+                    ? `最近检索 ${formatDate(selected.last_retrieval_at)}`
+                    : "尚未检索"}
+                </span>
+              </p>
             </Motion.div>
+            {/* 分区是同一知识库的三个视角，属于页内切换；放在主区页签里，
+                左面板只保留「我在哪个库、还能去哪」，不再承担页内切换。 */}
+            {screen === "knowledge" && (
+              <nav className="library-tabs" aria-label="知识库分区">
+                {([
+                  ["documents", "文档"],
+                  ["retrieval", "检索测试"],
+                  ["settings", "配置"],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === key}
+                    className={view === key ? "library-tab selected" : "library-tab"}
+                    disabled={key === "retrieval" && selected?.status === "archived"}
+                    onClick={() => {
+                      if (view === key) return;
+                      router.push(`/knowledge/${selectedId}/${key}`, { scroll: false });
+                      if (key === "settings") void refreshHealth();
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+            )}
             {screen === "knowledge" && view === "settings" ? (
               <section className="configuration" aria-label="知识库配置">
                 <h2>基本信息</h2>
@@ -807,6 +1026,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                   <button className="secondary" onClick={() => void loadDocuments(selectedId, documents.length > 0).catch(notifyError)}><RefreshCw size={15} />重试</button>
                 </div>}
                 <div className="document-toolbar">
+                  {/* 左侧只表达「在看什么」（文档 / 回收站），右侧是筛选与操作；
+                      两类语义用一条竖线分开，避免视图切换与属性筛选混为一排。 */}
                   <div className="document-filters">
                     <button
                       className={!trash ? "active" : ""}
@@ -830,6 +1051,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                         </span>
                       )}
                     </button>
+                  </div>
+                  <div className="toolbar-actions">
                     {!trash && <FilterMenu label="状态" value={docFilter} width={160}
                       onChange={(value) => setDocFilter(value as typeof docFilter)}
                       options={[
@@ -838,8 +1061,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                         { value: "processing", label: "处理中" },
                         { value: "failed", label: "处理失败" },
                       ]} />}
-                  </div>
-                  <div className="toolbar-actions">
+                    <span className="toolbar-separator" aria-hidden="true" />
                     <label className="search-field document-search">
                       <Search size={15} />
                       <input
@@ -885,7 +1107,6 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                       <tr>
                         <th>文档名称</th>
                         <th>状态</th>
-                        <th className="size-column">大小</th>
                         <th className="date-column">更新时间</th>
                         <th className="actions-column">
                           <span className="sr-only">操作</span>
@@ -898,31 +1119,31 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                         : visibleDocuments.map((doc) => {
                           const issue = documentIssue(doc);
                           return (
-                            <tr key={doc.id}>
+                            <tr key={doc.id} data-document-row={doc.id}>
                               <td>
                                 <button
                                   className="document-name"
+                                  data-document-preview={doc.id}
                                   onClick={() => showDocument(doc)}
                                   title={doc.filename}
                                 >
                                   <span
                                     className={`file-symbol file-${extension(doc.filename).toLowerCase()}`}
                                   >
-                                    <FileText size={21} strokeWidth={1.5} />
+                                    <FileText size={20} strokeWidth={1.5} />
                                   </span>
                                   <span className="filename">
                                     <strong>{doc.filename}</strong>
                                     <small>
-                                      {extension(doc.filename)} 文档
+                                      {extension(doc.filename)} · {formatBytes(doc.size_bytes)}
                                     </small>
                                   </span>
                                 </button>
                               </td>
                               <td>
                                 <span
-                                  className={`status-badge ${doc.status}`}
+                                  className={`document-status ${doc.status}`}
                                   title={issue}
-                                  role="status"
                                 >
                                   <span className="status-dot" />
                                   {documentRetryLabel(doc.status, doc.job?.state, doc.job?.retry_after, doc.job?.retry_progress)
@@ -930,94 +1151,21 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                                 </span>
                                 {issue && <small className="document-error">{issue}</small>}
                               </td>
-                              <td className="size-column metadata">
-                                {formatBytes(doc.size_bytes)}
-                              </td>
                               <td className="date-column metadata">
-                                {new Date(doc.updated_at ?? doc.created_at).toLocaleDateString(
-                                  "zh-CN",
-                                  {
-                                    year: "numeric",
-                                    month: "2-digit",
-                                    day: "2-digit",
-                                  },
-                                )}
+                                {formatDate(doc.updated_at ?? doc.created_at)}
                               </td>
                               <td>
-                                <div className="row-actions">
-                                  <button
-                                    className="icon-button preview-action"
-                                    title="查看原文"
-                                    data-document-preview={doc.id}
-                                    aria-label={`查看 ${doc.filename}`}
-                                    onClick={() => showDocument(doc)}
-                                  >
-                                    <BookOpen size={16} />
-                                  </button>
-                                  <button
-                                    className={`icon-button ${trash ? "" : "danger"}`}
-                                    title={trash ? "恢复文档" : "移至回收站"}
-                                    aria-label={`${trash ? "恢复" : "删除"} ${doc.filename}`}
-                                    disabled={busy || !canEdit}
-                                    onClick={() =>
-                                      updateDocument(
-                                        doc,
-                                        trash ? "restore" : "delete",
-                                      )
-                                    }
-                                  >
-                                    {trash ? (
-                                      <RotateCcw size={16} />
-                                    ) : (
-                                      <Trash2 size={16} />
-                                    )}
-                                  </button>
-                                  {!trash && canEdit && (
-                                    <>
-                                      {doc.job &&
-                                        ["failed", "cancelled"].includes(doc.job.state) &&
-                                        doc.job.failure?.code !== "needs_reconciliation" &&
-                                        (doc.job.state === "cancelled" || doc.job.failure?.retryable !== false) && (
-                                          <button
-                                            className="icon-button"
-                                            title="重试处理"
-                                            aria-label={`重试 ${doc.filename} 的处理`}
-                                            disabled={busy}
-                                            onClick={() =>
-                                              void updateJob(doc, "retry")
-                                            }
-                                          >
-                                            <RotateCcw size={16} />
-                                          </button>
-                                        )}
-                                      {doc.job &&
-                                        ["queued", "running"].includes(
-                                          doc.job.state,
-                                        ) && (
-                                          <button
-                                            className="icon-button danger"
-                                            title="取消处理"
-                                            aria-label={`取消 ${doc.filename} 的处理`}
-                                            disabled={busy}
-                                            onClick={() =>
-                                              void updateJob(doc, "cancel")
-                                            }
-                                          >
-                                            <XCircle size={16} />
-                                          </button>
-                                        )}
-                                      <button
-                                        className="icon-button"
-                                        title="替换原件"
-                                        aria-label={`替换 ${doc.filename} 的原件`}
-                                        disabled={busy || !doc.content_hash}
-                                        onClick={() => openReplacement(doc)}
-                                      >
-                                        <Upload size={16} />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
+                                <DocumentRowMenu
+                                  doc={doc}
+                                  trash={trash}
+                                  busy={busy}
+                                  canEdit={canEdit}
+                                  onPreview={() => showDocument(doc, `[id="document-actions-${doc.id}"]`)}
+                                  onDelete={() => updateDocument(doc, trash ? "restore" : "delete")}
+                                  onRetry={() => updateJob(doc, "retry")}
+                                  onCancel={() => updateJob(doc, "cancel")}
+                                  onReplace={() => openReplacement(doc)}
+                                />
                               </td>
                             </tr>
                           );
@@ -1025,42 +1173,80 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                     </tbody>
                   </table>
                   {!loading && !documentError && !visibleDocuments.length && (
-                    <div className="empty-state">
-                      <span className="empty-icon">
-                        {trash ? (
-                          <Trash2 size={28} strokeWidth={1.4} />
-                        ) : (
-                          <FolderClosed size={30} strokeWidth={1.4} />
-                        )}
-                      </span>
-                      <h2>
-                        {documentSearch
-                          ? "没有匹配的文档"
-                          : trash
-                            ? "回收站为空"
-                            : "还没有文档"}
-                      </h2>
-                      {!trash && !documentSearch && (
-                        <button
-                          disabled={!canEdit}
+                    trash || documentSearch ? (
+                      <div className="empty-state">
+                        <span className="empty-icon">
+                          {trash
+                            ? <Trash2 size={28} strokeWidth={1.4} />
+                            : <Search size={28} strokeWidth={1.4} />}
+                        </span>
+                        <h2>{trash ? "回收站为空" : "没有匹配的文档"}</h2>
+                        {documentSearch && <button
+                          type="button"
                           className="text-button"
-                          data-upload-trigger
-                          onClick={() => openModal("upload")}
+                          onClick={() => setDocumentSearch("")}
                         >
-                          上传文档
-                          <ArrowRight size={15} />
-                        </button>
-                      )}
-                    </div>
+                          清除搜索
+                        </button>}
+                      </div>
+                    ) : (
+                      <section className="empty-state document-empty-guide" aria-label="开始使用这个知识库">
+                        <h2>这个知识库还没有文档</h2>
+                        <p className="document-empty-hint">
+                          导入资料后，系统会解析并建立索引，完成后才能在检索与问答中找到它。
+                        </p>
+                        <ol className="document-empty-steps">
+                          <li>
+                            <span className="document-empty-index" aria-hidden="true">1</span>
+                            <div>
+                              <strong>上传文档</strong>
+                              <small>支持 PDF、Word、Markdown、TXT 等格式</small>
+                            </div>
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={!canEdit || selected.status === "archived"}
+                              data-upload-trigger
+                              onClick={() => openModal("upload")}
+                            >
+                              <Upload size={15} />上传文档
+                            </button>
+                          </li>
+                          <li>
+                            <span className="document-empty-index" aria-hidden="true">2</span>
+                            <div>
+                              <strong>等待处理完成</strong>
+                              <small>状态变为「已就绪」后才会进入检索</small>
+                            </div>
+                            <span className="document-empty-note">上传后在此查看进度</span>
+                          </li>
+                          <li>
+                            <span className="document-empty-index" aria-hidden="true">3</span>
+                            <div>
+                              <strong>验证检索效果</strong>
+                              <small>用真实问题确认召回与引用位置</small>
+                            </div>
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={selected.status === "archived"}
+                              onClick={() => router.push(`/knowledge/${selectedId}/retrieval`, { scroll: false })}
+                            >
+                              去检索测试
+                            </button>
+                          </li>
+                        </ol>
+                      </section>
+                    )
                   )}
                 </div>
-                <footer className="table-footer">
+                {!documentError && <footer className="table-footer">
                   <span role="status" aria-live="polite" aria-atomic="true">
                     {loading
                       ? "正在加载文档…"
                       : `共 ${visibleDocuments.length} 份${trash ? "已删除" : ""}文档`}
                   </span>
-                </footer>
+                </footer>}
               </Motion.section>
             )}
           </>
@@ -1242,11 +1428,12 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
           </form>
         </Modal>
       )}
-      {sourcePreview && <FilePreview key={`${session.user.id}:${sourcePreview.id}`} file={{ type: "document", id: sourcePreview.id, name: sourcePreview.filename }}
-        initialPage={sourcePreview.id === linkedDocument ? Math.max(1, Number(params.get("page")) || 1) : 1}
-        restoreFocusSelector={`[data-document-preview="${sourcePreview.id}"]`}
+      {sourcePreview && <FilePreview key={`${session.user.id}:${sourcePreview.document.id}`} file={{ type: "document", id: sourcePreview.document.id, name: sourcePreview.document.filename }}
+        initialPage={sourcePreview.document.id === linkedDocument ? Math.max(1, Number(params.get("page")) || 1) : 1}
+        restoreFocusSelector={`${sourcePreview.trigger}, .document-table:not(:has(${sourcePreview.trigger}))`}
         scope={session.user.id} onClose={() => setSourcePreview(null)}
-        alternate={<div className="file-viewer-info"><button type="button" className="secondary" onClick={() => { const doc = sourcePreview; setSourcePreview(null); void showParsedDocument(doc); }}>查看解析文本</button></div>} />}
+        fileMeta={{ type: extension(sourcePreview.document.filename), size: formatBytes(sourcePreview.document.size_bytes) }}
+        renderParsedView={active => <ParsedDocumentView id={sourcePreview.document.id} active={active} />} />}
       {preview && (
         <Modal title="原文详情" onClose={() => setPreview(null)} wide>
           <div className="preview-heading">

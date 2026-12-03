@@ -41,6 +41,9 @@ export function FilterMenu({ label, value, options, onChange, icon, width = 200,
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState(value);
   const current = options.find(item => item.value === value) ?? options[0];
+  // 只有确实偏离了「未筛选」的默认值才算激活。首项通常代表「全部/不限」，
+  // 不能因为 value 是非空字符串就点亮成激活态。
+  const isFiltered = !!value && value !== options[0]?.value;
   const key = (next: string) => `filter:${next || "all"}`;
   function toggle(target: HTMLButtonElement) {
     setHovered(null);
@@ -49,7 +52,7 @@ export function FilterMenu({ label, value, options, onChange, icon, width = 200,
   }
   return <>
     <Tooltip content={`${label}：${current.label}`}>
-      <Motion.button type="button" id={triggerId} className={`filter-menu-trigger ${value ? "active" : ""}`}
+      <Motion.button type="button" id={triggerId} className={`filter-menu-trigger ${isFiltered ? "active" : ""}`}
         aria-label={`${label}：${current.label}`} aria-haspopup="dialog" aria-expanded={!!anchor} disabled={disabled}
         onClick={event => toggle(event.currentTarget)}
         onKeyDown={event => {
