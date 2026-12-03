@@ -2,9 +2,9 @@
 .modal:has(.upload-window) .modal-heading { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .upload-window .dropzone { margin: 0; }
 .upload-window .upload-destination { color: var(--muted); margin: 0; }
-.upload-window .dropzone { border-color: var(--line); background: var(--background); }
+.upload-window .dropzone { border-color: var(--brand-border); background: var(--surface); }
 .upload-window .dropzone:hover { border-color: var(--brand); background: var(--brand-soft); }
-.upload-window .upload-symbol { color: var(--brand); }
+.upload-window .upload-symbol { color: var(--brand); background: var(--brand-soft); }
 .upload-window .dropzone > span:not(.upload-symbol), .upload-window .dropzone small { color: var(--muted); font-size: var(--form-label-size); }
 .upload-window .field-hint { margin: 0; }
 .upload-start { display: flex; justify-content: flex-end; }

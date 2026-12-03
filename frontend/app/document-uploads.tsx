@@ -606,7 +606,11 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
       onClose={closeDialog} restoreFocusSelector={dialog.destination ? "[data-upload-trigger]" : "[data-upload-tasks]"}>
       <div className="upload-window">
         {dialog.destination && <>
-          <div className="upload-destination"><BookOpen size={15} /><span>{dialog.destination.name}</span></div>
+          <div className="upload-destination">
+            <span className="upload-destination-icon"><BookOpen size={15} /></span>
+            <span className="upload-destination-label">上传到</span>
+            <strong>{dialog.destination.name}</strong>
+          </div>
           <label className={`dropzone ${selected.length ? "has-file" : ""}`} onDragOver={e => e.preventDefault()} onDrop={e => {
             e.preventDefault(); if (preparing) return;
             const transfer = e.dataTransfer;
@@ -615,17 +619,23 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
             <input type="file" aria-label="选择文件" disabled={preparing} multiple={!dialog.destination.replacement}
               accept={DOCUMENT_ACCEPT + (dialog.destination.replacement ? "" : ",.zip")}
               onChange={e => { void choose(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-            <span className="upload-symbol"><Upload size={26} /></span>
+            <span className="upload-symbol"><Upload size={22} /></span>
             <strong>{preparing ? "正在整理文件" : selected.length ? `待上传 ${selected.length} 个文档` : "选择文件或拖拽到此处"}</strong>
-            <span>PDF、DOCX、MD、TXT、HTML、CSV、XLSX{!dialog.destination.replacement && "、ZIP"}</span>
+            <span className="dropzone-formats">PDF、DOCX、MD、TXT、HTML、CSV、XLSX{!dialog.destination.replacement && "、ZIP"}</span>
             <small>单文件最大 200 MiB{!dialog.destination.replacement && " · 每批最多 200 个文档、500 MiB"}</small>
           </label>
-          {!dialog.destination.replacement && <div className="upload-selection-actions">
-            <input type="file" ref={folderInput} aria-label="选择文件夹" className="sr-only" tabIndex={-1} disabled={preparing} multiple
-              {...{ webkitdirectory: "", directory: "" }} onChange={e => { void choose(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-            <button className="secondary" disabled={preparing} onClick={() => folderInput.current?.click()}><FolderOpen size={16} />选择文件夹</button>
-            {!!selected.length && <button className="secondary" disabled={preparing} onClick={() => { setSelected([]); setIssues([]); }}>清空待上传</button>}
-          </div>}
+          <div className="upload-actions">
+            {!dialog.destination.replacement && <div className="upload-selection-actions">
+              <input type="file" ref={folderInput} aria-label="选择文件夹" className="sr-only" tabIndex={-1} disabled={preparing} multiple
+                {...{ webkitdirectory: "", directory: "" }} onChange={e => { void choose(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+              <button className="secondary" disabled={preparing} onClick={() => folderInput.current?.click()}><FolderOpen size={16} />选择文件夹</button>
+              {!!selected.length && <button className="secondary" disabled={preparing} onClick={() => { setSelected([]); setIssues([]); }}>清空待上传</button>}
+            </div>}
+            <div className="upload-start">
+              <button className="secondary" disabled={preparing} onClick={closeDialog}>取消</button>
+              <button className="primary" disabled={!selected.length || preparing} onClick={enqueue}><Upload size={15} />上传{selected.length ? ` ${selected.length} 个文档` : ""}</button>
+            </div>
+          </div>
           {preparing && <p className="upload-preparing" role="status"><Loader2 size={16} className="spin" />正在检查文档和压缩包</p>}
           {!!selected.length && <ul className="upload-file-list">{selected.map(({ file, path }, i) => <li key={i}>
             <FileText size={14} /><span title={path}>{path}</span><small>{size(file.size)}</small>
@@ -635,7 +645,6 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
             <ul>{issues.map((issue, i) => <li key={i}><span>{issue.path}</span><small>{issue.reason}</small></li>)}</ul>
           </details>}
           {selectionError && <p className="form-error" role="alert">{selectionError}</p>}
-          <div className="upload-start"><button className="primary" disabled={!selected.length || preparing} onClick={enqueue}><Upload size={15} />上传{selected.length ? ` ${selected.length} 个文档` : ""}</button></div>
         </>}
         {!dialog.destination && !!visible.length && <div className="upload-task-summary" aria-live="polite">
           <span>{pendingCount} 项未完成</span>
