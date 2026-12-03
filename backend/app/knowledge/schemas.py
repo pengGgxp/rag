@@ -64,6 +64,7 @@ class KnowledgeBaseRead(BaseModel):
     status: KnowledgeBaseStatus
     created_at: datetime
     document_count: int = 0
+    last_retrieval_at: datetime | None = None
 
 
 class IngestionRetryProgress(BaseModel):

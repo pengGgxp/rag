@@ -12,9 +12,10 @@ import { SuggestionProvider } from "./suggestion";
 
 // 面板由壳体按 screen 显式声明：只有声明上下文面板的页面才多出一列。
 // 知识库目录（catalog）用面板承载分类与标签筛选；我的资源、扩展与收银台没有局部上下文，只保留图标导轨，主区占满。
+// 只有真正有「位置/集合」可导航的页面才声明面板。目录页是全部知识库的平铺视图，
+// 没有下钻层级，声明空面板只会留下一整列空灰地面并挤压主区，因此不注册。
 const CONTEXT_PANES: Partial<Record<WorkspaceScreen, WorkspaceContextPane>> = {
   chat: { label: "最近对话", heading: "最近对话" },
-  catalog: { label: "浏览知识库", heading: "浏览知识库" },
   knowledge: { label: "知识库导航" },
 };
 
@@ -62,6 +63,7 @@ export function WorkspaceShell({
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [inspectorTarget, setInspectorTarget] = useState<HTMLDivElement | null>(null);
   const [compactInspector, setCompactInspector] = useState(false);
+  const [compactPane, setCompactPane] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(screen === "chat");
   const [inspectorWidth, setInspectorWidth] = useState(336);
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("text");
@@ -78,6 +80,14 @@ export function WorkspaceShell({
   useEffect(() => {
     const query = window.matchMedia("(max-width: 1100px)");
     const update = () => setCompactInspector(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  // 中窄屏把上下文面板收进抽屉：主区不再被固定的面板列挤压。
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1024px)");
+    const update = () => setCompactPane(query.matches);
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
@@ -143,8 +153,8 @@ export function WorkspaceShell({
     if (event.key === "Home") saveInspectorWidth(320);
     if (event.key === "End") saveInspectorWidth(clampInspectorWidth(window.innerWidth));
   }
-  const navigation = <WorkspaceSidebar screen={screen} pane={pane} onNavigate={() => setSidebarOpen(false)}
-    navigationTargetRef={pane ? setTarget : undefined} />;
+  const navigation = <WorkspaceSidebar screen={screen} pane={compactPane ? undefined : pane} onNavigate={() => setSidebarOpen(false)}
+    navigationTargetRef={pane && !compactPane ? setTarget : undefined} />;
   return <SiteAnnouncementProvider><SuggestionProvider>
     <NavigationSlot.Provider value={target}>
       <InspectorSlot.Provider value={{
@@ -156,7 +166,7 @@ export function WorkspaceShell({
         setOpen: setInspectorOpen,
         setMode: changeInspectorMode,
       }}>
-        <div className={`workspace${pane ? " workspace-with-context-pane" : ""}${screen === "chat" ? " workspace-chat" : ""}${screen === "chat" && inspectorOpen && !compactInspector ? " workspace-chat-inspector-open" : ""}`}
+        <div className={`workspace${pane && !compactPane ? " workspace-with-context-pane" : ""}${pane && compactPane ? " workspace-pane-compact" : ""}${screen === "chat" ? " workspace-chat" : ""}${screen === "chat" && inspectorOpen && !compactInspector ? " workspace-chat-inspector-open" : ""}`}
           style={screen === "chat" ? { "--chat-inspector-width": `${inspectorWidth}px` } as CSSProperties : undefined}>
           {!mobile && navigation}
           <main className="main">{children}</main>
@@ -180,6 +190,12 @@ export function WorkspaceShell({
         {mobile && sidebarOpen && <Dialog title="工作空间导航" sidePanel
           onClose={() => setSidebarOpen(false)} restoreFocusSelector="[data-workspace-menu]">
           {navigation}
+        </Dialog>}
+        {/* 中窄屏：上下文面板收进侧抽屉，主区不再被固定面板列占宽。 */}
+        {!mobile && compactPane && pane && sidebarOpen && <Dialog title={pane.label} sidePanel
+          onClose={() => setSidebarOpen(false)} restoreFocusSelector="[data-workspace-menu]">
+          <WorkspaceSidebar screen={screen} pane={pane} onNavigate={() => setSidebarOpen(false)}
+            navigationTargetRef={setTarget} />
         </Dialog>}
       </InspectorSlot.Provider>
     </NavigationSlot.Provider>

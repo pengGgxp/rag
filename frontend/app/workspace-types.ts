@@ -5,6 +5,8 @@ export type KnowledgeBase = {
   tags: string[];
   status: string;
   document_count: number;
+  /** 最近一次检索时间；从未检索时为 null。 */
+  last_retrieval_at?: string | null;
 };
 
 export type IngestionRetryProgress = { number: number; maximum: number };
