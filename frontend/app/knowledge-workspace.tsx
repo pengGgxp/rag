@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ChatWorkspace } from "./chat-workspace";
 import { Modal } from "./modal";
 import { FilePreview } from "./resource-preview";
@@ -309,18 +310,19 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
   const uploads = useDocumentUploads();
   const canEdit = true;
   const [libraries, setLibraries] = useState<KnowledgeBase[]>(() => readCachedLibraries(cacheScope) ?? []);
-  const selectedId = libraryIdProp ?? params.get("library") ?? "";
+  const screen: WorkspaceScreen = screenProp ?? workspaceScreen(params);
+  const chatLibraryId = screen === "chat" && !params.get("conversation") ? params.get("library") : null;
+  const selectedId = libraryIdProp ?? (screen === "knowledge" ? params.get("library") ?? "" : "");
   const cachedDocuments = selectedId ? readCachedDocuments(cacheScope, selectedId) : undefined;
   const [documents, setDocuments] = useState<SourceDocument[]>(() => cachedDocuments ?? []);
   const [health, setHealth] = useState<Health | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
-  const screen: WorkspaceScreen = screenProp ?? workspaceScreen(params);
   useEffect(() => {
     if (pathname === "/" && params.has("extensions")) router.replace("/extensions", { scroll: false });
   }, [pathname, params, router]);
   // 旧入口（/?library=…&view=…、/?catalog=1）重定向到路径式地址，保留深链参数。
   useEffect(() => {
-    if (screenProp || pathname !== "/") return;
+    if (screenProp || pathname !== "/" || screen === "chat") return;
     const library = params.get("library");
     if (!library && !params.has("catalog")) return;
     const next = new URLSearchParams(params.toString());
@@ -330,7 +332,7 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       ? `/knowledge/${library}/${viewFromParams(params.get("view"))}`
       : "/knowledge";
     router.replace(`${target}${query ? `?${query}` : ""}`, { scroll: false });
-  }, [screenProp, pathname, params, router]);
+  }, [screenProp, pathname, params, router, screen]);
   const requestedView = params.get("view");
   const view: KnowledgeView = viewProp ?? viewFromParams(requestedView);
   useEffect(() => {
@@ -693,15 +695,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
       void showDocument(doc);
     }
   }, [linkedDocument, documents, selectedId, screen]);
-  function openLibrary(
-    id: string,
-    destination: "knowledge" | "chat" = "knowledge",
-  ) {
+  function openLibrary(id: string) {
     setSidebarOpen(false);
-    if (destination === "chat") {
-      router.push(`/?chat=1&library=${id}`, { scroll: false });
-      return;
-    }
     router.push(`/knowledge/${id}/documents`, { scroll: false });
   }
   // 已加载过的知识库元数据可以直接复用：SPA 切换目标时保留旧内容，等刷新后再判断不可访问。
@@ -734,7 +729,8 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
     <>
       <WorkspaceShell screen={screen}>
       {screen === "chat" ? (
-        <ChatWorkspace libraries={libraries} conversationId={params.get("conversation")} />
+        <ChatWorkspace libraries={libraries} conversationId={params.get("conversation")} libraryId={chatLibraryId}
+          libraryLoading={libraryLoading} libraryError={!!libraryError} />
       ) : <>
       <WorkspaceNavigation>
         {screen !== "catalog" && (
@@ -764,13 +760,13 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
           actions={screen === "catalog" ? <button className="primary" disabled={!canEdit} onClick={() => openModal("create")}>
             <Plus size={16} />新建知识库
           </button> : selected && (
-            <button
-              className="secondary"
-              onClick={() => openLibrary(selectedId, "chat")}
-            >
-              <MessageSquare size={15} />
-              前往问答
-            </button>
+            selected.status === "archived" ? (
+              <button type="button" className="secondary" disabled title="知识库已归档，恢复后可用于问答">
+                <MessageSquare size={15} aria-hidden="true" />前往问答
+              </button>
+            ) : <Link className="secondary" href={`/?chat=1&library=${encodeURIComponent(selected.id)}`} scroll={false}>
+              <MessageSquare size={15} aria-hidden="true" />前往问答
+            </Link>
           )} />
         <div className="workspace-body">
         {libraryError && screen === "catalog" && <div className="workspace-request-error" role="alert">

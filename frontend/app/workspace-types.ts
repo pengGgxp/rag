@@ -90,6 +90,7 @@ export function viewFromParams(value: string | null | undefined): KnowledgeView 
 }
 
 export function workspaceScreen(params: { has(name: string): boolean; get(name: string): string | null }): WorkspaceScreen {
+  if (params.get("chat") === "1") return "chat";
   if (params.has("library")) return params.get("library") ? "knowledge" : "catalog";
   return params.has("catalog") ? "catalog" : "chat";
 }
