@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronRight, Clipboard, Copy, Download, Edit3, Folder, FolderOpen, LayoutGrid, List, MoreVertical, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Clipboard, Copy, Download, Edit3, Folder, FolderOpen, LayoutGrid, List, MoreVertical, Pencil, Plus, RefreshCw, Scissors, Trash2, Upload, X } from "lucide-react";
 import { ApiError, downloadFile, request } from "./api";
 import { useAuth } from "./auth";
 import { Modal } from "./modal";
 import { useAdminChanges } from "./admin/admin-changes";
 import { bytes, type StorageAllowances } from "./storage-types";
+import { SearchInput } from "../components/ui/search-input";
 import { Tooltip } from "../components/ui/tooltip";
 import { ResourceNotice } from "./resource-notice";
 import { ResourcePreview, ResourceThumbnail } from "./resource-preview";
@@ -359,7 +360,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
   }, [menu]);
 
   const grid = !select && view === "grid";
-  const search = <label className="resource-search"><Search size={16} aria-hidden="true" /><input aria-label="搜索资源" placeholder="搜索资源" value={query} onChange={event => setQuery(event.target.value)} />{query && <button type="button" className="icon-button" aria-label="清除搜索" onClick={() => setQuery("")}><X size={15} /></button>}</label>;
+  const search = <SearchInput className="resource-search" label="搜索资源" placeholder="搜索资源" value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery("")} />;
   const sourceFilter = <FilterMenu label="来源" value={source} onChange={setSource} width={180}
     options={[{ value: "", label: "全部来源" }, ...Object.entries(sources).map(([value, label]) => ({ value, label }))]} />;
   // 新建时的待命名行是界面草稿而不是后端数据：不进入 items、不参与多选/删除/骨架。

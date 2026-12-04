@@ -4,8 +4,8 @@ import {
   ArrowLeft,
   BookOpen,
   Plus,
-  Search,
 } from "lucide-react";
+import { SearchInput } from "../components/ui/search-input";
 import { useMemo } from "react";
 import type {
   KnowledgeBase,
@@ -67,15 +67,14 @@ export function KnowledgeNavigation({
               <Plus size={14} />
             </button>
           </div>
-          <label className="panel-search">
-            <Search size={14} />
-            <input
-              aria-label="搜索知识库"
-              placeholder="搜索知识库"
-              value={librarySearch}
-              onChange={(event) => onLibrarySearchChange(event.target.value)}
-            />
-          </label>
+          <SearchInput
+            label="搜索知识库"
+            placeholder="搜索知识库"
+            value={librarySearch}
+            onChange={(event) => onLibrarySearchChange(event.target.value)}
+            onClear={() => onLibrarySearchChange("")}
+            className="panel-search"
+          />
           <nav className="panel-list" aria-label="最近知识库">
             {visibleLibraries.map((library) => (
               <button

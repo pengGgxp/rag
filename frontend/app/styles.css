@@ -445,27 +445,25 @@ p {
   background: none;
   color: #868c94;
 }
-.search-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #9298a0;
-  border: 1px solid #e2e5e9;
-  border-radius: 6px;
-  height: 34px;
-  padding: 0 10px;
+.catalog-search {
+  width: 190px;
+  max-width: 100%;
 }
-.search-field:focus-within {
-  border-color: #93c5fd;
+.catalog-toolbar-actions > .filter-menu-trigger,
+.document-toolbar > .toolbar-actions > .filter-menu-trigger,
+.document-toolbar > .toolbar-actions > .bordered {
+  height: var(--form-control-height);
 }
-.search-field input {
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  font-size: 12px;
-  box-shadow: none;
+@media (max-width: 700px), (pointer: coarse) {
+  .catalog-toolbar-actions > .filter-menu-trigger,
+  .document-toolbar > .toolbar-actions > .filter-menu-trigger,
+  .document-toolbar > .toolbar-actions > .bordered {
+    height: var(--form-touch-height);
+  }
+}
+@media (max-width: 480px) {
+  .document-toolbar > .toolbar-actions { flex-wrap: wrap; }
+  .document-toolbar > .toolbar-actions > .document-search { min-width: 140px; }
 }
 .library-list {
   min-height: 82px;
@@ -1033,31 +1031,7 @@ h1 {
 /* 搜索与条目同语言：透明底、无边框，聚焦时才给出可编辑边界，
    避免灰面板上浮出一个白色输入盒。 */
 .panel-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  margin: 0 0 4px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-}
-.panel-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-}
-.panel-search input:focus { outline: none; box-shadow: none; border-color: transparent; }
-/* 聚焦时给一块浅底 + 单层描边：透明输入框需要一点可见的「可编辑」边界，
-   但不再叠加 3px 光圈，避免在灰面板上套出两层蓝色外壳。 */
-.panel-search:focus-within {
-  border-color: var(--brand-border);
-  background: var(--surface);
+  margin-block-end: 4px;
 }
 
 /* 集合列表按内容高度排布：条目不撑满剩余空间，避免库少时面板下方出现大片空白。 */
@@ -1067,7 +1041,6 @@ h1 {
 @media (max-width: 700px) {
   .panel-item { min-height: 44px; }
   .panel-heading-action { width: 32px; height: 32px; }
-  .panel-search { min-height: 44px; }
 }
 
 /* 闂備胶鍎甸弲鈺呭窗閺嶎偆绀婄€广儱妫庢禍婊堟煕椤垵浜為柛銊ㄥ亹缁辨帒鈽夊Ο琛℃寖闂佺儵妲呴崑濠囧蓟閸涱喖绶炴繛鎴炴皑閻涖儲绻濋姀锝呯厫鐎光偓閹间礁鐒垫い鎺嗗亾妞わ富鍙冮崺鈧い鎴ｆ硶椤︼妇鎲搁悧鍫㈠弨鐎规洩缍侀幃鈺呭箵閹烘繃濂栭梻渚€娼уΛ鏃傜矆娴ｅ浜归柟缁樺竾閳ь剚甯″畷銊╊敍濡や焦娅堥梻浣瑰缁嬫垿鎳熼姣搫顭ㄩ崘鐐〃闂侀潧鐗嗛幊鎰焽閿濆悿鐟邦煥閸愵亜鍤柣搴ㄦ涧閻倸鐣烽悩缁樻優闁革富鍘介幊鈧梻鍌欑贰閸嬪嫰藝閹惰棄鐒垫い鎺嗗亾濠靛倹姊荤划顓熷緞閹邦剙寮峰銈嗙墱閸嬬偛顩奸妸鈺傜厸濠㈣泛锕︽禒銏°亜閺囶澀鎲鹃柟铏矒椤㈡棃宕掑Δ鈧禍?*/
@@ -2130,10 +2103,6 @@ thead {
   color: #606b7c;
   font-size: 13px;
 }
-.catalog-toolbar > .search-field {
-  width: 240px;
-  background: #fff;
-}
 .count {
   display: inline-block;
   margin-left: 7px;
@@ -2548,9 +2517,8 @@ thead {
     flex-shrink: 0;
     font-size: 12px;
   }
-  .catalog-toolbar > .search-field {
-    min-width: 0;
-    width: 170px;
+  .catalog-search {
+    flex: 1 0 100%;
   }
   .library-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -2824,7 +2792,6 @@ thead {
 @media (max-width: 700px) {
   .panel-item { min-height: 44px; }
   .panel-heading-action { width: 32px; height: 32px; }
-  .panel-search { min-height: 44px; }
 }
 
 /* 闂備胶鍎甸弲鈺呭窗閺嶎偆绀婄€广儱妫庢禍婊堟煕椤垵浜為柛銊ㄥ亹缁辨帒鈽夊Ο琛℃寖闂佺儵妲呴崑濠囧蓟閸涱喖绶炴繛鎴炴皑閻涖儲绻濋姀锝呯厫鐎光偓閹间礁鐒垫い鎺嗗亾妞わ富鍙冮崺鈧い鎴ｆ硶椤︼妇鎲搁悧鍫㈠弨鐎规洩缍侀幃鈺呭箵閹烘繃濂栭梻渚€娼уΛ鏃傜矆娴ｅ浜归柟缁樺竾閳ь剚甯″畷銊╊敍濡や焦娅堥梻浣瑰缁嬫垿鎳熼姣搫顭ㄩ崘鐐〃闂侀潧鐗嗛幊鎰焽閿濆悿鐟邦煥閸愵亜鍤柣搴ㄦ涧閻倸鐣烽悩缁樻優闁革富鍘介幊鈧梻鍌欑贰閸嬪嫰藝閹惰棄鐒垫い鎺嗗亾濠靛倹姊荤划顓熷緞閹邦剙寮峰銈嗙墱閸嬬偛顩奸妸鈺傜厸濠㈣泛锕︽禒銏°亜閺囶澀鎲鹃柟铏矒椤㈡棃宕掑Δ鈧禍?*/

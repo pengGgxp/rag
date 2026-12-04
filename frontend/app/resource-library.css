@@ -12,11 +12,7 @@
 .workspace-breadcrumbs button:hover { background: var(--surface-muted); color: var(--ink); }
 .workspace-address > input { width: 100%; min-width: 0; height: 100%; min-height: 0; padding: 0 14px; border: 0; border-radius: inherit; color: var(--ink); background: transparent; font: inherit; font-size: 13px; box-shadow: none; }
 .workspace-address > input:focus { outline: none; box-shadow: none; }
-.resource-search { display: flex; align-items: center; gap: 9px; flex: 0 1 260px; min-width: 140px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: var(--form-radius); padding: 0 12px; height: 40px; }
-.resource-search > svg { flex-shrink: 0; }
-.resource-search input { width: 100%; min-width: 0; border: 0; background: transparent; outline: none; box-shadow: none; padding: 0; font-size: 13px; color: var(--ink); }
-.resource-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.resource-search .icon-button { width: 28px; height: 32px; flex-shrink: 0; display: grid; place-items: center; margin-right: -6px; }
+.resource-search { flex: 0 1 260px; min-width: 140px; }
 .resource-browser-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 0 0 14px; border-bottom: 1px solid var(--line); }
 .workspace-file-commands, .resource-toolbar-tail { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .resource-toolbar-tail { margin-left: auto; }
@@ -145,13 +141,12 @@
   .resource-library { padding: 4px 0 24px; }
   /* 选择弹窗在手机上保留独立内边距，内容不贴屏幕边缘。 */
   .resource-picker-v2 { padding: 12px 16px 20px; }
-  .workspace-address, .resource-search { height: 44px; }
+  .workspace-address { height: 44px; }
   .workspace-address-bar > .icon-button, .resource-browser-toolbar .icon-button, .resource-item-actions .icon-button, .resource-view-switch button { width: 44px; height: 44px; flex-basis: 44px; }
   .workspace-breadcrumbs button, .workspace-command, .workspace-file-commands > .primary, .resource-browser-toolbar select { min-height: 44px; }
   .workspace-file-commands { gap: 2px; width: 100%; }
   .workspace-file-commands .workspace-command, .workspace-file-commands > .primary { padding: 0 10px; }
   .workspace-command-divider { margin: 0 3px; }
-  .resource-search .icon-button { width: 44px; height: 44px; margin-right: -12px; }
   .workspace-context-menu { width: min(260px, calc(100vw - 24px)); }
   .workspace-context-menu button { min-height: 44px; }
   .modal:has(.workspace-editor) .icon-button { width: 44px; height: 44px; }
