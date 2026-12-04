@@ -30,6 +30,7 @@ import { AnimatePresence } from "motion/react";
 import { Motion, springPress, springToast } from "../components/ui/motion";
 import { transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { FilterMenu } from "../components/ui/filter-menu";
+import { SearchInput } from "../components/ui/search-input";
 import { SelectionHighlight, SelectionHighlightItem, moveSelectionFocus } from "../components/ui/selection-list";
 import { Tooltip } from "../components/ui/tooltip";
 import { spring } from "@animate-ui/react/utils/motion";
@@ -797,15 +798,14 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                 ) : null}
                 <TagFilter tags={libraryTags} selected={selectedTags} loading={libraryLoading}
                   onToggle={toggleTag} onClear={() => setSelectedTags([])} />
-                <label className="search-field">
-                  <Search size={15} />
-                  <input
-                    aria-label="搜索知识库"
-                    placeholder="搜索知识库"
-                    value={librarySearch}
-                    onChange={(event) => setLibrarySearch(event.target.value)}
-                  />
-                </label>
+                <SearchInput
+                  label="搜索知识库"
+                  placeholder="搜索知识库"
+                  value={librarySearch}
+                  onChange={(event) => setLibrarySearch(event.target.value)}
+                  onClear={() => setLibrarySearch("")}
+                  className="catalog-search"
+                />
               </div>
             </div>
             {libraryLoading && !libraries.length && <WorkspaceSkeleton variant="cards" />}
@@ -1062,17 +1062,14 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                         { value: "failed", label: "处理失败" },
                       ]} />}
                     <span className="toolbar-separator" aria-hidden="true" />
-                    <label className="search-field document-search">
-                      <Search size={15} />
-                      <input
-                        aria-label="搜索文档"
-                        placeholder="搜索文档…"
-                        value={documentSearch}
-                        onChange={(event) =>
-                          setDocumentSearch(event.target.value)
-                        }
-                      />
-                    </label>
+                    <SearchInput
+                      label="搜索文档"
+                      placeholder="搜索文档…"
+                      value={documentSearch}
+                      onChange={(event) => setDocumentSearch(event.target.value)}
+                      onClear={() => setDocumentSearch("")}
+                      className="document-search"
+                    />
                     <button
                       className="icon-button bordered"
                       title="刷新文档"
@@ -1181,13 +1178,6 @@ export default function KnowledgeWorkspace({ libraryId: libraryIdProp, view: vie
                             : <Search size={28} strokeWidth={1.4} />}
                         </span>
                         <h2>{trash ? "回收站为空" : "没有匹配的文档"}</h2>
-                        {documentSearch && <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setDocumentSearch("")}
-                        >
-                          清除搜索
-                        </button>}
                       </div>
                     ) : (
                       <section className="empty-state document-empty-guide" aria-label="开始使用这个知识库">
