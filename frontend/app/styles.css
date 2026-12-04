@@ -5,6 +5,7 @@
   --surface-muted: #f1f5f9;
   --ink: #172033;
   --muted: #64748b;
+  --text-secondary: #475569;
   --line: #e2e8f0;
   --brand: #2563eb;
   --brand-hover: #1d4ed8;
@@ -21,6 +22,7 @@
   --reference: #0891b2;
   --reference-soft: #ecfeff;
   --success: #16a34a;
+  --success-foreground: #15803d;
   --warning: #d97706;
   --danger: #dc2626;
   --sidebar: #f1f5f9;
