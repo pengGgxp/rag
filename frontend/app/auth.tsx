@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
@@ -23,7 +22,11 @@ import {
   UserRound,
 } from "lucide-react";
 import { request, setCsrfToken } from "./api";
-import { Modal } from "./modal";
+import { Dialog } from "../components/ui/dialog";
+import { FullScreenLoader } from "../features/workspace/full-screen-loader";
+import { Highlight, HighlightItem } from "@animate-ui/react/primitives/effects/highlight";
+import { spring } from "@animate-ui/react/utils/motion";
+import { moveSelectionFocus } from "../components/ui/selection-list";
 import { Authentication } from "./authentication";
 import { AuthFrame } from "./auth-frame";
 import "./auth.css";
@@ -77,16 +80,15 @@ export function AccountButton() {
   const { session, refreshSession, logout } = useAuth();
   const settingsNavigation = useSettingsNavigation();
   const router = useRouter();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const returnTo = pathname?.startsWith("/settings")
     ? "/"
     : `${pathname || "/"}${searchParams.size ? `?${searchParams.toString()}` : ""}`;
   const personalSettingsHref = `/settings?returnTo=${encodeURIComponent(returnTo)}`;
-  const menuItems = useRef<Array<HTMLAnchorElement | HTMLButtonElement>>([]);
   const prefetchSettings = () => router.prefetch(personalSettingsHref);
   const openSettings = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -95,44 +97,13 @@ export function AccountButton() {
     settingsNavigation.open(href);
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-        rootRef.current?.querySelector<HTMLButtonElement>("[aria-haspopup='menu']")?.focus();
-      }
-    };
-    document.addEventListener("mousedown", close);
-    // Close this menu before the mobile drawer handles Escape.
-    window.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", escape, true);
-    };
-  }, [open]);
-
-  function focusMenuItem(direction: 1 | -1) {
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLAnchorElement | HTMLButtonElement>("[role='menuitem']") ?? []).filter(
-      (item) => !(item instanceof HTMLButtonElement && item.disabled),
-    );
-    if (!items.length) return;
-    const current = document.activeElement;
-    const index = items.indexOf(current as HTMLAnchorElement | HTMLButtonElement);
-    items[(index + direction + items.length) % items.length]?.focus();
-  }
-
   return (
-    <div className="account-menu" ref={rootRef}>
+    <div className="account-menu">
       <button
+        ref={triggerRef}
         className="account-button"
         type="button"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         data-account-trigger="true"
         aria-expanded={open}
         title="账号"
@@ -143,7 +114,6 @@ export function AccountButton() {
           if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             setOpen(true);
-            requestAnimationFrame(() => menuItems.current[0]?.focus());
           }
         }}
       >
@@ -155,120 +125,60 @@ export function AccountButton() {
           <small>{session.user.email}</small>
         </span>
       </button>
-      {open && (
-        <div
-          className="account-menu-panel"
-          ref={menuRef}
-          role="menu"
-          aria-label="账号"
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              focusMenuItem(1);
-            } else if (event.key === "ArrowUp") {
-              event.preventDefault();
-              focusMenuItem(-1);
-            }
-          }}
-        >
-          <Link
-            ref={(element) => {
-              if (element) menuItems.current[0] = element;
-            }}
-            className="account-menu-item"
-            href={personalSettingsHref}
-            role="menuitem"
-            onClick={event => openSettings(event, personalSettingsHref)}
-          >
-            <UserRound size={16} />
-            我的账号
-          </Link>
-          {session.user.is_site_admin && <Link className="account-menu-item" href="/admin" role="menuitem" ref={(element) => { if (element) menuItems.current[1] = element; }} onClick={() => setOpen(false)}><ShieldCheck size={16} />站点管理</Link>}
-          <div className="account-menu-divider" />
-          <button
-            ref={(element) => {
-              menuItems.current[session.user.is_site_admin ? 2 : 1] = element!;
-            }}
-            className="account-menu-item danger"
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              logout();
-            }}
-          >
-            <LogOut size={16} />
-            退出登录
-          </button>
-        </div>
-      )}
+      {open && <Dialog
+        title="账号"
+        anchor={triggerRef.current}
+        anchorWidth={232}
+        anchorAlign="start"
+        anchorMotion="menu"
+        initialFocusSelector='[role="menuitem"]:not(:disabled)'
+        restoreFocusSelector='[data-account-trigger="true"]'
+        onClose={() => { setOpen(false); setHighlighted(null); }}
+      >
+        <Highlight hover controlledItems value={highlighted} onValueChange={setHighlighted}
+          transition={spring.highlight} className="account-menu-highlight">
+          <div className="account-menu-list" role="menu" aria-label="账号"
+            onKeyDown={event => { if (moveSelectionFocus(event, '[role="menuitem"]:not(:disabled)')) setHighlighted(null); }}>
+            <HighlightItem value="account" className="account-menu-slot">
+              <a className="account-menu-item" href={personalSettingsHref} role="menuitem"
+                onFocus={() => setHighlighted("account")}
+                onClick={event => openSettings(event, personalSettingsHref)}>
+                <UserRound size={16} aria-hidden="true" />
+                我的账号
+              </a>
+            </HighlightItem>
+            {session.user.is_site_admin && <HighlightItem value="admin" className="account-menu-slot">
+              <a className="account-menu-item" href="/admin" role="menuitem"
+                onFocus={() => setHighlighted("admin")} onClick={() => setOpen(false)}>
+                <ShieldCheck size={16} aria-hidden="true" />
+                站点管理
+              </a>
+            </HighlightItem>}
+            <div className="account-menu-divider" role="separator" aria-hidden="true" />
+            <HighlightItem value="logout" className="account-menu-slot" activeClassName="account-menu-highlight-danger">
+              <button className="account-menu-item danger" type="button" role="menuitem"
+                onFocus={() => setHighlighted("logout")}
+                onClick={() => { setOpen(false); logout(); }}>
+                <LogOut size={16} aria-hidden="true" />
+                退出登录
+              </button>
+            </HighlightItem>
+          </div>
+        </Highlight>
+      </Dialog>}
     </div>
   );
 }
+/**
+ * 应用引导页。
+ *
+ * 会话恢复期间显示全屏加载页，不再用假侧栏和灰色内容块模拟工作台壳体；
+ * 恢复失败时显示原因与重试。加载与失败共用同一个组件，避免两套视觉。
+ */
 export function AuthBootstrapScreen({ error, onRetry }: { error?: string; onRetry?: () => void }) {
-  if (!error) {
-    return (
-      <main className="auth-bootstrap-shell" aria-busy="true" aria-label="知库">
-        <aside className="auth-bootstrap-sidebar" aria-hidden="true">
-          <div className="auth-bootstrap-brand">
-            <span className="brand-mark">
-              <img src="/icon.svg" alt="" />
-            </span>
-            <span>知库</span>
-          </div>
-          <div className="auth-bootstrap-nav">
-            <span className="auth-skeleton auth-skeleton-nav active" />
-            <span className="auth-skeleton auth-skeleton-nav" />
-            <span className="auth-skeleton auth-skeleton-nav" />
-            <span className="auth-skeleton auth-skeleton-nav short" />
-          </div>
-          <div className="auth-bootstrap-sidebar-footer">
-            <span className="auth-skeleton auth-skeleton-avatar" />
-            <span className="auth-skeleton auth-skeleton-footer-line" />
-          </div>
-        </aside>
-        <section className="auth-bootstrap-content" aria-hidden="true">
-          <header className="auth-bootstrap-toolbar">
-            <span className="auth-skeleton auth-skeleton-breadcrumb" />
-            <span className="auth-skeleton auth-skeleton-toolbar-action" />
-          </header>
-          <div className="auth-bootstrap-main">
-            <span className="auth-skeleton auth-skeleton-kicker" />
-            <span className="auth-skeleton auth-skeleton-title" />
-            <span className="auth-skeleton auth-skeleton-description" />
-            <div className="auth-bootstrap-blocks">
-              <span className="auth-skeleton auth-skeleton-block large" />
-              <span className="auth-skeleton auth-skeleton-block" />
-              <span className="auth-skeleton auth-skeleton-block" />
-            </div>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
-  return (
-    <main className="auth-bootstrap-screen" role="alert" aria-live="polite">
-      <section className="auth-bootstrap-panel">
-        <div className="auth-bootstrap-brand">
-          <span className="brand-mark">
-            <img src="/icon.svg" alt="" />
-          </span>
-          <span>知库</span>
-        </div>
-        {error ? (
-          <>
-            <h1>服务暂时无法连接</h1>
-            <p>{error}</p>
-            <button className="primary auth-bootstrap-action" onClick={onRetry}>
-              <RefreshCw size={16} />
-              重试连接
-            </button>
-          </>
-        ) : null}
-      </section>
-    </main>
-  );
+  return error
+    ? <FullScreenLoader label="服务暂时无法连接" detail={error} error={error} onRetry={onRetry} />
+    : <FullScreenLoader />;
 }
 export function AuthBoundary({ children }: { children: ReactNode }) {
   const pathname = usePathname();

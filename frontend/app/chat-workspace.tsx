@@ -6,14 +6,21 @@ import { Fragment, FormEvent, useCallback, useEffect, useLayoutEffect, useId, us
 import {
   ArrowUp,
   ArrowDown,
+  ArrowLeft,
+  Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   Copy,
+  ExternalLink,
   FileText,
   Globe,
   Loader2,
+  Monitor,
   Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   Puzzle,
   RefreshCw,
@@ -22,17 +29,21 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { CopyButton, CopyButtonIcon } from "@animate-ui/react/primitives/buttons/copy";
+import { ShimmeringText } from "@animate-ui/react/primitives/texts/shimmering";
+import { transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { ApiError, request, streamRequest } from "./api";
 import { ConversationHistory, InlineConversationTitle, type HistoryItem } from "./conversation-history";
 import { useAuth } from "./auth";
 import type { ThinkingCapability } from "./model-types";
 import { Modal } from "./modal";
-import { WorkspaceNavigation } from "./workspace-shell";
+import { WorkspaceInspector, WorkspaceNavigation, useWorkspaceInspector } from "./workspace-shell";
+import * as Tabs from "../components/ui/tabs";
 import { WorkspaceHeader, WorkspaceSkeleton } from "./workspace-header";
 import { useUiStore } from "./ui-store";
 import { AnswerFeedback, type Feedback } from "./answer-feedback";
-import { TraceInspector } from "./retrieval-panel";
-import { Motion } from "../components/ui/motion";
+import { RETRIEVAL_MODES, TraceInspector } from "./retrieval-panel";
+import { AnimatePresence, Motion, springChoice, springPress, springToast } from "../components/ui/motion";
 import "./chat.css";
 import { useRouter, useSearchParams } from "next/navigation";
 import { RequestModelPicker } from "./request-model-picker";
@@ -44,7 +55,7 @@ import { ConversationActivity } from "./conversation-activity";
 import { MessageFileProvider, MessageFiles, useMessageFiles } from "./conversation-files";
 import { workspaceFileId } from "./workspace-file-link";
 import { plainLinkClick } from "./resource-file-link";
-import { ConversationPreview } from "./cloud-preview";
+import { PreviewSurface, type Preview as CloudPreview } from "./cloud-preview";
 import { CloudComputerProvider } from "./cloud-computer-context";
 import { ConversationThinking } from "./conversation-thinking";
 import { citationMarkers } from "./citation-markers";
@@ -60,6 +71,7 @@ type Library = {
   name: string;
   description?: string | null;
   document_count: number;
+  status: string;
 };
 type Citation = {
   content_origin?: string;
@@ -311,12 +323,19 @@ function AnswerMarkdown({
 export function ChatWorkspace({
   libraries,
   conversationId,
+  libraryId,
+  libraryLoading,
+  libraryError,
 }: {
   libraries: Library[];
   conversationId: string | null;
+  libraryId: string | null;
+  libraryLoading: boolean;
+  libraryError: boolean;
 }) {
   const router = useRouter();
   const { session } = useAuth();
+  const inspector = useWorkspaceInspector();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [draftExtensions, setDraftExtensions] = useState<ExtensionSelection | null>(null);
@@ -379,7 +398,12 @@ export function ChatWorkspace({
     error?: boolean;
   } | null>(null);
   const [preview, setPreview] = useState<{ citation: Citation; messageId: string } | null>(null);
+  const [cloudPreviewId, setCloudPreviewId] = useState<string | null>(null);
+  const cloudPreviewTrigger = useRef<HTMLElement | null>(null);
+  const [selectedCitationKey, setSelectedCitationKey] = useState<string | null>(null);
   const [citationState, setCitationState] = useState<{ state: string; url?: string } | null>(null);
+  const [citationAttempt, setCitationAttempt] = useState(0);
+  const [inspectorTab, setInspectorTab] = useState<"preview" | "citations" | "traces">("citations");
   const citedConversationId = conversationId;
   useEffect(() => {
     setCitationState(null);
@@ -394,8 +418,69 @@ export function ChatWorkspace({
       if (!controller.signal.aborted) setCitationState({ state: "unknown" });
     });
     return () => controller.abort();
-  }, [preview, citedConversationId]);
+  }, [preview, citedConversationId, citationAttempt]);
   const [trace, setTrace] = useState<Trace | null>(null);
+  const citationRows = useMemo(() => (conversation?.messages ?? []).flatMap(message =>
+    message.role === "assistant" ? message.citations.map(citation => ({ message, citation })) : []),
+  [conversation?.messages]);
+  const webSourceRows = useMemo(() => (conversation?.messages ?? []).flatMap(message =>
+    message.role === "assistant" ? (message.web_sources ?? []).map(source => ({ message, source })) : []),
+  [conversation?.messages]);
+  const traceRows = useMemo(() => (conversation?.messages ?? []).flatMap(message =>
+    message.role === "assistant" ? message.traces.map(item => ({ message, item })) : []),
+  [conversation?.messages]);
+  const [traceSummaries, setTraceSummaries] = useState<Record<string, {
+    query: string;
+    retrieval_mode: string;
+    result_count: number;
+  }>>({});
+  useEffect(() => {
+    if (!inspector.open) return;
+    const missing = traceRows
+      .map(row => row.item.id)
+      .filter(id => !(id in traceSummaries));
+    if (!missing.length) return;
+    const controller = new AbortController();
+    for (const id of new Set(missing)) {
+      void request<{
+        id: string;
+        query: string;
+        retrieval_mode: string;
+        result_count: number;
+      }>(`/traces/${id}`, { signal: controller.signal })
+        .then(data => {
+          if (controller.signal.aborted) return;
+          setTraceSummaries(current => current[id] ? current : {
+            ...current,
+            [id]: {
+              query: data.query,
+              retrieval_mode: data.retrieval_mode,
+              result_count: data.result_count,
+            },
+          });
+        })
+        .catch(() => {});
+    }
+    return () => controller.abort();
+  }, [inspector.open, traceRows, traceSummaries]);
+  const cloudPreviewRows = useMemo(() => {
+    const rows = (conversation?.messages ?? []).flatMap(message => message.role === "assistant"
+      ? (message.tool_events ?? []).flatMap(item => item.preview ? [{ message, preview: item.preview }] : []) : []);
+    return [...new Map(rows.map(row => [row.preview.id, row])).values()];
+  }, [conversation?.messages]);
+  const hasCloudPreview = cloudPreviewRows.length > 0 || !!cloudPreviewId;
+  useEffect(() => {
+    if (!hasCloudPreview && inspectorTab === "preview") {
+      setInspectorTab("citations");
+      inspector.setMode("text");
+    }
+  }, [hasCloudPreview, inspectorTab, inspector.setMode]);
+  const activeCitationIndex = useMemo(() => preview
+    ? citationRows.findIndex(row => row.message.id === preview.messageId && row.citation.chunk_id === preview.citation.chunk_id)
+    : -1, [citationRows, preview]);
+  const activeTraceIndex = useMemo(() => trace
+    ? traceRows.findIndex(row => row.item.id === trace.id)
+    : -1, [traceRows, trace]);
   const [editing, setEditing] = useState(false);
   const [renameTarget, setRenameTarget] = useState<HistoryItem | null>(null);
   const [title, setTitle] = useState("");
@@ -413,9 +498,12 @@ export function ChatWorkspace({
   const restoredModelFor = useRef<string | null>(null);
   const cache = useRef(new Map<string, Conversation>());
   const draftPrefix = `rag-chat-draft:${session.user.id}:`;
+  const draftRouteKey = draftPrefix + (conversationId ?? (libraryId ? `new-library:${libraryId}` : "new"));
+  const draftLibrary = libraryId ? libraries.find(item => item.id === libraryId && item.status !== "archived") : undefined;
+  const libraryEntryBlocked = !!libraryId && (libraryLoading || libraryError || !draftLibrary);
   const [heldScope, setHeldScope] = useState("");
   const [held, setHeld] = useState<HeldInput[]>([]);
-  const inputScope = `${draftPrefix}${conversation?.id ?? "new"}:pending`;
+  const inputScope = conversation ? `${draftPrefix}${conversation.id}:pending` : `${draftRouteKey}:pending`;
   const heldInputs = heldScope === inputScope ? held : [];
   useEffect(() => {
     let items: HeldInput[] = [];
@@ -430,7 +518,8 @@ export function ChatWorkspace({
       else sessionStorage.removeItem(inputScope);
     } catch { /* Storage is optional. */ }
   }, [held, heldScope, inputScope]);
-  const draftKey = useRef(draftPrefix + (conversationId ?? "new"));
+  const draftKey = useRef(draftRouteKey);
+  const librarySeed = useRef<string | null>(null);
   const draftReady = useRef(false);
   const draftSending = useRef(false);
   const cacheScope = useRef(draftPrefix);
@@ -469,7 +558,7 @@ export function ChatWorkspace({
   const targetMessage = searchParams.get("message");
   const [highlightedMessage, setHighlightedMessage] = useState<string | null>(null);
   function saveDraft() {
-    if (!draftReady.current) return;
+    if (!draftReady.current || librarySeed.current === draftKey.current) return;
     liveDraft.current = { ...liveDraft.current, scroll: scrollArea.current?.scrollTop ?? liveDraft.current.scroll,
       follow: follow.current };
     if (!draftSending.current) try { sessionStorage.setItem(draftKey.current, JSON.stringify(liveDraft.current)); } catch { /* Full storage must not block chatting. */ }
@@ -479,7 +568,7 @@ export function ChatWorkspace({
   const persistDraft = useRef(saveDraft);
   persistDraft.current = saveDraft;
   useEffect(() => {
-    if (draftKey.current === draftPrefix + (conversationId ?? "new")) saveDraft();
+    if (draftKey.current === draftRouteKey) saveDraft();
   }, [question, documentMentions, attachments.ready.map(item => item.id).join(",")]);
   useEffect(() => {
     const save = () => persistDraft.current();
@@ -638,20 +727,25 @@ export function ChatWorkspace({
     setAsking(false);
     setPhase("");
     setBrowserReconnecting(false);
-    draftKey.current = draftPrefix + (conversationId ?? "new");
+    draftKey.current = draftRouteKey;
     let draft: typeof liveDraft.current | null = null;
     try { draft = JSON.parse(sessionStorage.getItem(draftKey.current) ?? "null"); } catch { /* Ignore malformed local drafts. */ }
-    // Persist the restored snapshot while React applies the matching input state.
-    liveDraft.current = { text: typeof draft?.text === "string" ? draft.text : "",
-      mentions: Array.isArray(draft?.mentions) ? draft.mentions : [],
+    // 有草稿就恢复原样，不把已删除的提及再次插入。
+    librarySeed.current = libraryId && !draft ? draftRouteKey : null;
+    const text = typeof draft?.text === "string" ? draft.text : "";
+    const mentions = Array.isArray(draft?.mentions) ? draft.mentions : [];
+    liveDraft.current = { text, mentions,
       attachments: Array.isArray(draft?.attachments) ? draft.attachments : [],
       scroll: draft?.scroll ?? 0, follow: draft?.follow ?? true };
-    setQuestion(typeof draft?.text === "string" ? draft.text : "");
-    setDocumentMentions(Array.isArray(draft?.mentions) ? draft.mentions : []);
+    setQuestion(text);
+    setDocumentMentions(mentions);
+    setCaret(text.length);
     attachments.restore(Array.isArray(draft?.attachments) ? draft.attachments : []);
     draftReady.current = true;
     setPreview(null);
     setTrace(null);
+    setCloudPreviewId(null);
+    setSelectedCitationKey(null);
     const cached = conversationId ? cache.current.get(conversationId) : null;
     setConversation(cached ?? null);
     setConversationError("");
@@ -676,7 +770,19 @@ export function ChatWorkspace({
         if (!controller.signal.aborted && epoch.current === currentEpoch) setLoading(false);
       });
     return () => controller.abort();
-  }, [conversationId, reloadAttempt, draftPrefix]);
+  }, [conversationId, reloadAttempt, draftPrefix, draftRouteKey, libraryId]);
+  useLayoutEffect(() => {
+    if (!draftLibrary || libraryEntryBlocked || librarySeed.current !== draftRouteKey) return;
+    const mention = { kind: "knowledge_base" as const, id: draftLibrary.id, name: draftLibrary.name };
+    const token = mentionToken(mention);
+    const text = `${token} `;
+    const mentions = [{ ...mention, start: 0, end: token.length }];
+    librarySeed.current = null;
+    liveDraft.current = { ...liveDraft.current, text, mentions };
+    setQuestion(text);
+    setDocumentMentions(mentions);
+    setCaret(text.length);
+  }, [draftLibrary, draftRouteKey, libraryEntryBlocked]);
   useLayoutEffect(() => {
     const position = pendingScroll.current;
     const area = scrollArea.current;
@@ -774,6 +880,12 @@ export function ChatWorkspace({
 
   function newChat() {
     saveDraft();
+    if (libraryId) {
+      setDraftExtensions(null);
+      setSidebar(false);
+      router.push("/?chat=1", { scroll: false });
+      return;
+    }
     setDraftExtensions(null);
     ++epoch.current;
     generation.current?.controller.abort();
@@ -915,11 +1027,13 @@ export function ChatWorkspace({
   async function send(queued?: HeldInput) {
     const input = queued?.text ?? question;
     const turnAttachments = queued ? queued.attachments ?? [] : attachments.ready;
+    const sourceDraftKey = draftKey.current;
     if (
       sending.current || stopping.current || extensionBusy || !!conversationError ||
       modelLoading || !!modelError || thinkingStale || !modelOptions?.providers.some(item => item.id === modelId && item.available) ||
-      loading ||
-      (!input.trim() && !turnAttachments.length) || (!queued && attachments.blocked) ||
+      loading || libraryEntryBlocked ||
+      (!queued && !hasQuestion && !turnAttachments.length) ||
+      (queued && !input.trim() && !turnAttachments.length) || (!queued && attachments.blocked) ||
       (!queued && tooManyMentions) ||
       (turnAttachments.some(item => item.kind === "image") && !selectedModel?.supports_images) ||
       conversation?.active_request_id
@@ -955,7 +1069,7 @@ export function ChatWorkspace({
         setConversation(current);
         viewRef.current = current;
         try { sessionStorage.setItem(draftPrefix + current.id, JSON.stringify(liveDraft.current)); } catch { /* Optional persistence. */ }
-        try { sessionStorage.removeItem(draftPrefix + "new"); } catch { /* Optional persistence. */ }
+        try { sessionStorage.removeItem(sourceDraftKey); } catch { /* Optional persistence. */ }
         draftKey.current = draftPrefix + current.id;
         router.replace(`/?conversation=${encodeURIComponent(current.id)}`, {
           scroll: false,
@@ -1258,6 +1372,9 @@ export function ChatWorkspace({
   const activeTurn = conversation?.active_request_id ?? generation.current?.requestId;
   const draftReferencesDisabled = loading || (running && !conversation?.active_request_id);
   const tooManyMentions = new Set(documentMentions.map(item => `${item.kind}:${item.id}`)).size > 8;
+  const hasQuestion = libraryId
+    ? mentionRanges(question, documentMentions).some(part => !part.mention && !!part.text.trim())
+    : !!question.trim();
   const canFollowUp = !!conversation?.active_request_id && contextInfo.status !== "running"
     && (!!question.trim() || !!attachments.ready.length) && !attachments.blocked && !tooManyMentions
     && (!attachments.hasImages || !!selectedModel?.supports_images);
@@ -1296,14 +1413,67 @@ export function ChatWorkspace({
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running]);
+  function openCitation(citation: Citation, messageId: string) {
+    setCloudPreviewId(null);
+    setSelectedCitationKey(`${messageId}:${citation.chunk_id}`);
+    setPreview({ citation, messageId });
+    setTrace(null);
+    setInspectorTab("citations");
+    inspector.setMode("text");
+    inspector.setOpen(true);
+  }
+  function openTrace(item: Trace) {
+    setCloudPreviewId(null);
+    setPreview(null);
+    setTrace(item);
+    setInspectorTab("traces");
+    inspector.setMode("text");
+    inspector.setOpen(true);
+  }
+  function openCloudPreview(id: string, trigger?: HTMLElement | null) {
+    cloudPreviewTrigger.current = trigger ?? null;
+    setCloudPreviewId(id);
+    setPreview(null);
+    setTrace(null);
+    setInspectorTab("preview");
+    inspector.setMode("preview");
+    inspector.setOpen(true);
+  }
+  function closeCloudPreview() {
+    setCloudPreviewId(null);
+    requestAnimationFrame(() => {
+      if (cloudPreviewTrigger.current?.isConnected) cloudPreviewTrigger.current.focus();
+    });
+  }
+  useEffect(() => {
+    const show = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; trigger?: HTMLElement }>).detail;
+      openCloudPreview(detail.id, detail.trigger);
+    };
+    window.addEventListener("zhiku:preview", show);
+    return () => window.removeEventListener("zhiku:preview", show);
+  }, [inspector.setMode, inspector.setOpen]);
+  useEffect(() => {
+    if (!cloudPreviewId || inspectorTab !== "preview") return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      const dialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')];
+      if (dialogs.some(dialog => !dialog.querySelector("#chat-inspector"))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeCloudPreview();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [cloudPreviewId, inspectorTab]);
   return (
     <CloudComputerProvider
       scope={{ userId: session.user.id, conversationId: conversation?.id ?? null }}>
       <WorkspaceNavigation>
-        <button className="secondary new-chat" onClick={newChat}>
+        <Motion.button className="secondary new-chat" onClick={newChat} {...springPress}>
           <Plus size={16} />
           新建对话
-        </button>
+        </Motion.button>
         <ConversationHistory items={conversations} selected={conversationId ?? undefined} libraries={libraries}
           onSelect={(id, message) => { saveDraft(); setSidebar(false); router.push(`/?conversation=${encodeURIComponent(id)}${message ? `&message=${encodeURIComponent(message)}` : ""}`, { scroll: false }); }}
           onRename={item => { setRenameTarget(item); setTitle(item.title); setEditing(true); setModalError(""); }}
@@ -1315,7 +1485,17 @@ export function ChatWorkspace({
         <InlineConversationTitle title={conversation.title} busy={modalBusy} error={modalError} value={title}
           editing={editing} onStart={() => { setRenameTarget(conversation); setTitle(conversation.title); setEditing(true); setModalError(""); }}
           onChange={setTitle} onSave={() => void rename()} onCancel={() => { setEditing(false); setRenameTarget(null); }} />
-      ) : undefined} />
+      ) : undefined} actions={
+        <Tooltip content={inspector.open ? "隐藏对话侧栏" : "显示对话侧栏"}>
+          <button type="button" className="icon-button" data-chat-inspector-trigger
+            aria-label={inspector.open ? "隐藏对话侧栏" : "显示对话侧栏"}
+            aria-expanded={inspector.open}
+            aria-controls={inspector.compact && !inspector.open ? undefined : "chat-inspector"}
+            onClick={() => inspector.setOpen(!inspector.open)}>
+            {inspector.open ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
+          </button>
+        </Tooltip>
+      } />
       <div className="chat-main">
         {conversationError && <div className="workspace-request-error" role="alert">
           <CircleAlert size={16} /><span>{conversationError}</span>
@@ -1336,16 +1516,16 @@ export function ChatWorkspace({
           }}
         >
           {loading ? (
-            <WorkspaceSkeleton />
+            <WorkspaceSkeleton variant="messages" />
           ) : !conversation?.messages.length ? (
             <Motion.div
               className="answer-empty"
-              initial={{ opacity: 0, y: 12, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.34 }}
+              initial={{ opacity: 0, y: 12, filter: "blur(4px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             >
               <span className="answer-emblem">
-                <img src="/icon.svg" width={32} height={32} alt="" />
+                <img src="/icon.svg" width={38} height={38} alt="" />
               </span>
               <h2>今天想了解什么？</h2>
             </Motion.div>
@@ -1353,10 +1533,13 @@ export function ChatWorkspace({
             <div className="chat-transcript">
               {conversation.messages.map(message => (
                 <Fragment key={message.id}>
-                <article
+                <Motion.article
                   id={`chat-message-${message.id}`}
                   className={`chat-message ${message.role}${highlightedMessage === message.id ? " message-search-target" : ""}`}
                   aria-label={message.role === "user" ? "你的问题" : "知库回答"}
+                  initial={{ opacity: 0, y: 10, filter: "blur(4px)" }}
+                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <span className="message-label">
                     {message.role === "user" ? (
@@ -1372,12 +1555,18 @@ export function ChatWorkspace({
                     )}
                   </span>
                   {message.role === "user" ? (
-                    <><MessageAttachments items={message.attachments} />
-                      {questionText(message.content, storedMentions(message))}</>
+                    <div className="user-message-bubble-group">
+                      <MessageAttachments items={message.attachments} />
+                      {message.content ? (
+                        <div className="user-message-bubble">
+                          {questionText(message.content, storedMentions(message))}
+                        </div>
+                      ) : null}
+                    </div>
                   ) : (
                     <MessageFileProvider key={message.id} scope={session?.user.id ?? ""}>
                       {message.display_blocks?.length ? processBlocks(message.display_blocks).map(block => {
-                        if (block.type === "text") return <AnswerMarkdown key={block.id} message={message} text={block.text} onCitation={(citation) => setPreview({ citation, messageId: message.id })} />;
+                        if (block.type === "text") return <AnswerMarkdown key={block.id} message={message} text={block.text} onCitation={(citation) => openCitation(citation, message.id)} />;
                         if (block.type === "user") return <div key={block.id} className="turn-steering">
                           <span className="answer-label">你</span><MessageAttachments items={block.attachments} />
                           {questionText(block.text, storedMentions(block))}
@@ -1398,12 +1587,12 @@ export function ChatWorkspace({
                           steps={block.blocks.map(detail => detail.type === "activity"
                             ? { type: "activity", id: detail.call_id }
                             : { type: "detail", id: detail.id, content: detail.type === "thinking" ? thinking(detail)
-                              : <AnswerMarkdown message={message} text={detail.text} onCitation={(citation) => setPreview({ citation, messageId: message.id })} /> })}>
+                              : <AnswerMarkdown message={message} text={detail.text} onCitation={(citation) => openCitation(citation, message.id)} /> })}>
                           {!!sources.length && <div className="source-list activity-sources" aria-label="网页来源">{sources.map(source => <a className="source-chip" key={source.source_id} href={source.url} target="_blank" rel="noopener noreferrer" title={`${source.url} · ${new Date(source.fetched_at).toLocaleString("zh-CN")}`}>
                             <Globe size={14} /><strong>{source.title}</strong><ChevronRight size={14} />
                           </a>)}</div>}
                         </ConversationActivity>;
-                      }) : <AnswerMarkdown message={message} onCitation={(citation) => setPreview({ citation, messageId: message.id })} />}
+                      }) : <AnswerMarkdown message={message} onCitation={(citation) => openCitation(citation, message.id)} />}
                       {["failed", "cancelled", "interrupted"].includes(
                         message.status,
                       ) && (
@@ -1424,7 +1613,7 @@ export function ChatWorkspace({
                                 className="source-chip"
                                 key={citation.chunk_id}
                                 title={`${citation.knowledge_base_name} · ${citation.filename}`}
-                                onClick={() => setPreview({ citation, messageId: message.id })}
+                                onClick={() => openCitation(citation, message.id)}
                                 initial={{ opacity: 0, x: -6 }}
                                 animate={{ opacity: 1, x: 0 }}
                                 transition={{
@@ -1449,14 +1638,20 @@ export function ChatWorkspace({
                       {message.status !== "streaming" && (
                         <div className="answer-actions">
                           {message.content && (
-                            <button
-                              className="icon-button"
-                              title="复制回答"
-                              aria-label="复制回答"
-                              onClick={() => void copy(message.content)}
-                            >
-                              <Copy size={15} />
-                            </button>
+                            <Tooltip content="复制回答">
+                              <CopyButton
+                                content={message.content}
+                                className="icon-button"
+                                title="复制回答"
+                                aria-label="复制回答"
+                                onCopiedChange={(copied) => { if (copied) setNotice({ text: "已复制" }); }}
+                              >
+                                <CopyButtonIcon
+                                  icon={<Copy size={15} />}
+                                  copiedIcon={<Check size={15} color="var(--success)" />}
+                                />
+                              </CopyButton>
+                            </Tooltip>
                           )}
                           {message.status === "completed" && (
                             <AnswerFeedback
@@ -1503,7 +1698,7 @@ export function ChatWorkspace({
                                 <button
                                   key={item.id}
                                   className="text-button"
-                                  onClick={() => setTrace(item)}
+                                  onClick={() => openTrace(item)}
                                 >
                                   <Search size={13} />
                                   {item.knowledge_base_name} · 检索记录
@@ -1515,7 +1710,7 @@ export function ChatWorkspace({
                       )}
                     </MessageFileProvider>
                   )}
-                </article>
+                </Motion.article>
                 {conversation.compactions?.filter(item => item.after_sequence === message.sequence).map(item => (
                   <div key={item.id} className="conversation-compaction" role="note">
                     <Minimize2 size={14} aria-hidden="true" /><span>上下文已压缩</span>
@@ -1531,10 +1726,15 @@ export function ChatWorkspace({
           follow.current = true; setLatest(false);
         }}><ArrowDown size={14} />回到最新</button></div>}
         <div className="composer-area">
-          <ConversationPreview key={`${session.user.id}:${conversation?.id ?? "new"}`} />
           {running && <div className="turn-status">
             <Loader2 size={15} className="spin" aria-hidden="true" />
-            <span role="status">{browserReconnecting ? "正在恢复对话连接…" : phase || "处理中"}</span>
+            <span role="status">
+              <ShimmeringText
+                text={browserReconnecting ? "正在恢复对话连接…" : phase || "处理中"}
+                color="var(--agent)"
+                shimmeringColor="#a5b4fc"
+              />
+            </span>
             {startedAt && <time>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}</time>}
             <button type="button" className="icon-button turn-stop" title="停止回答" aria-label="停止回答" onClick={() => void stop()}>
               <Square size={14} aria-hidden="true" />
@@ -1580,6 +1780,9 @@ export function ChatWorkspace({
             <DraftAttachments items={attachments.items} disabled={draftReferencesDisabled}
               onRemove={attachments.remove} onRetry={item => void attachments.retry(item)} />
             {attachments.limitError && <p className="chat-attachment-warning" role="alert">{attachments.limitError}</p>}
+            {libraryEntryBlocked && <p className="chat-attachment-warning" role="status">
+              {libraryLoading ? "正在确认知识库…" : libraryError ? "暂时无法确认知识库，请刷新后重试。" : "该知识库不可用于问答，可新建普通对话。"}
+            </p>}
             {tooManyMentions && <p className="chat-attachment-warning" role="alert">每条消息最多可以提及 8 项资料。</p>}
             {attachments.hasImages && !selectedModel?.supports_images &&
               <p className="chat-attachment-warning" role="alert">当前模型不支持图片，请选择支持图片的模型。</p>}
@@ -1625,7 +1828,7 @@ export function ChatWorkspace({
               placeholder="输入消息，@ 引用资料，/ 命令与扩展"
               rows={2}
               value={question}
-              disabled={loading || extensionBusy}
+              disabled={loading || extensionBusy || libraryEntryBlocked}
               onChange={(event) => { const value = event.target.value; const position = event.target.selectionStart; setQuestion(value); setCaret(position); setDocumentMentions(items => pruneMentions(question, value, position, items)); }}
               onSelect={event => setCaret(event.currentTarget.selectionStart)}
               onScroll={event => { const overlay = event.currentTarget.parentElement?.querySelector<HTMLElement>(".composer-mention-overlay"); if (overlay) overlay.scrollTop = event.currentTarget.scrollTop; }}
@@ -1684,26 +1887,27 @@ export function ChatWorkspace({
                     <button className="text-button" type="button" onClick={() => void holdInput("interrupt")}>中断并发送</button>
                     <button className="text-button" type="button" onClick={() => void holdInput("queue")}>排到下一轮</button>
                   </>}
-                  <button className="send-button" type="submit" aria-label="补充当前回答" title="补充当前回答" disabled={!canFollowUp}>
-                    <ArrowUp size={19} />
-                  </button>
+                  <Motion.button className="send-button" type="submit" aria-label="补充当前回答" title="补充当前回答" disabled={!canFollowUp} {...springPress}>
+                    <ArrowUp size={18} />
+                  </Motion.button>
                 </div>
               ) : (
-                <button
+                <Motion.button
                   key="send"
                   className="send-button"
                   title="发送问题"
                   aria-label="发送问题"
                   disabled={
-                    (!question.trim() && !attachments.ready.length) || attachments.blocked || tooManyMentions ||
+                    (!hasQuestion && !attachments.ready.length) || libraryEntryBlocked || attachments.blocked || tooManyMentions ||
                     (attachments.hasImages && !selectedModel?.supports_images) ||
                     loading || extensionBusy || !!conversationError || modelLoading || !!modelError || thinkingStale ||
                     !modelOptions?.providers.some(item => item.id === modelId && item.available)
                   }
                   type="submit"
+                  {...springPress}
                 >
-                  <ArrowUp size={19} />
-                </button>
+                  <ArrowUp size={18} />
+                </Motion.button>
               )}
             </div>
           </form>
@@ -1712,60 +1916,265 @@ export function ChatWorkspace({
           </div>
         </div>
       </div>
-      {notice && (
-        <div
-          className={`toast ${notice.error ? "error" : ""}`}
-          role={notice.error ? "alert" : "status"}
-        >
-          <CircleAlert size={17} />
-          <span>{notice.text}</span>
-          <button
-            className="icon-button"
-            aria-label="关闭通知"
-            onClick={() => setNotice(null)}
+      <AnimatePresence>
+        {notice && (
+          <Motion.div
+            className={`toast ${notice.error ? "error" : ""}`}
+            role={notice.error ? "alert" : "status"}
+            initial={{ opacity: 0, y: 20, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={springToast}
           >
-            <X size={15} />
-          </button>
-        </div>
-      )}
-      {preview && (
-        <Modal title="来源详情" wide onClose={() => setPreview(null)}>
-          <div className="preview-heading">
-            <span className="file-symbol">
-              <FileText size={22} />
-            </span>
-            <div>
-              <h3>{preview.citation.filename}</h3>
-              <p>
-                {preview.citation.knowledge_base_name} ·{" "}
-                {preview.citation.page_number ? `第 ${preview.citation.page_number} 页 · ` : ""}
-                {preview.citation.heading_path ? `${preview.citation.heading_path} · ` : ""}字符{" "}
-                {preview.citation.char_start}–{preview.citation.char_end}
-              </p>
+            {notice.error ? <CircleAlert size={16} /> : <Check size={16} />}
+            <span>{notice.text}</span>
+            <button
+              className="icon-button"
+              aria-label="关闭通知"
+              onClick={() => setNotice(null)}
+            >
+              <X size={15} />
+            </button>
+          </Motion.div>
+        )}
+      </AnimatePresence>
+      <WorkspaceInspector>
+        <section id="chat-inspector" className="chat-inspector" aria-label="对话详情">
+          <Tabs.Root className="chat-inspector-tabs-root" value={inspectorTab}
+            onValueChange={value => {
+              if (value !== "preview" && value !== "citations" && value !== "traces") return;
+              setInspectorTab(value as "preview" | "citations" | "traces");
+              inspector.setMode(value === "preview" ? "preview" : "text");
+              setPreview(null);
+              setTrace(null);
+            }}>
+            <div className="chat-inspector-toolbar">
+              {preview ? <>
+                <button type="button" className="chat-inspector-back" onClick={() => setPreview(null)}>
+                  <ArrowLeft size={15} />全部引用
+                </button>
+                <div className="chat-inspector-toolbar-nav" aria-label="切换引用">
+                  <span className="chat-inspector-context">
+                    {Math.max(1, activeCitationIndex + 1)} / {Math.max(1, citationRows.length)}
+                  </span>
+                  {citationRows.length > 1 && <>
+                    <button type="button" className="icon-button chat-inspector-step"
+                      aria-label="上一条引用"
+                      disabled={activeCitationIndex <= 0}
+                      onClick={() => {
+                        const row = citationRows[activeCitationIndex - 1];
+                        if (row) openCitation(row.citation, row.message.id);
+                      }}>
+                      <ChevronLeft size={15} />
+                    </button>
+                    <button type="button" className="icon-button chat-inspector-step"
+                      aria-label="下一条引用"
+                      disabled={activeCitationIndex < 0 || activeCitationIndex >= citationRows.length - 1}
+                      onClick={() => {
+                        const row = citationRows[activeCitationIndex + 1];
+                        if (row) openCitation(row.citation, row.message.id);
+                      }}>
+                      <ChevronRight size={15} />
+                    </button>
+                  </>}
+                </div>
+              </> : trace ? <>
+                <button type="button" className="chat-inspector-back" onClick={() => setTrace(null)}>
+                  <ArrowLeft size={15} />全部检索记录
+                </button>
+                <div className="chat-inspector-toolbar-nav" aria-label="切换检索记录">
+                  <span className="chat-inspector-context">
+                    {traceRows.length > 1
+                      ? `${Math.max(1, activeTraceIndex + 1)} / ${traceRows.length}`
+                      : `回答 ${traceRows[activeTraceIndex]?.message.sequence ?? ""}`}
+                  </span>
+                  {traceRows.length > 1 && <>
+                    <button type="button" className="icon-button chat-inspector-step"
+                      aria-label="上一条检索记录"
+                      disabled={activeTraceIndex <= 0}
+                      onClick={() => {
+                        const row = traceRows[activeTraceIndex - 1];
+                        if (row) openTrace(row.item);
+                      }}>
+                      <ChevronLeft size={15} />
+                    </button>
+                    <button type="button" className="icon-button chat-inspector-step"
+                      aria-label="下一条检索记录"
+                      disabled={activeTraceIndex < 0 || activeTraceIndex >= traceRows.length - 1}
+                      onClick={() => {
+                        const row = traceRows[activeTraceIndex + 1];
+                        if (row) openTrace(row.item);
+                      }}>
+                      <ChevronRight size={15} />
+                    </button>
+                  </>}
+                </div>
+              </> : <Tabs.List className={`chat-inspector-tabs${hasCloudPreview ? " has-cloud-tab" : ""}`} aria-label="对话详情类型">
+                {hasCloudPreview && (
+                  <Tabs.Trigger value="preview" className="chat-inspector-tab-cloud">
+                    <Monitor size={14} aria-hidden="true" />云电脑
+                    {cloudPreviewRows.length > 0 && <span>{cloudPreviewRows.length}</span>}
+                  </Tabs.Trigger>
+                )}
+                <Tabs.Trigger value="citations">
+                  引用<span>{citationRows.length + webSourceRows.length}</span>
+                </Tabs.Trigger>
+                <Tabs.Trigger value="traces">
+                  检索记录<span>{traceRows.length}</span>
+                </Tabs.Trigger>
+              </Tabs.List>}
             </div>
-          </div>
-          <p role="status">
-            {citationState?.state === "changed" ? "原文已变化"
-              : citationState?.state === "unavailable" ? "原文不可用"
-              : citationState?.state === "unknown" ? "无法确认原文状态"
-              : citationState?.url ? <a href={citationState.url}>查看当前原件</a>
-              : "正在核对原文"}
-          </p>
-          <div className="preview-text">{preview.citation.text}</div>
-        </Modal>
-      )}
-      {trace && (
-        <Modal title="检索记录" wide onClose={() => setTrace(null)}>
-          <TraceInspector
-            traceId={trace.id}
-            knowledgeBaseId={trace.knowledge_base_id}
-          />
-        </Modal>
-      )}
+            <Tabs.Content value="preview" className="chat-inspector-body chat-inspector-preview-body">
+              {cloudPreviewId ? <PreviewSurface key={cloudPreviewId} id={cloudPreviewId} onClose={closeCloudPreview} />
+                : cloudPreviewRows.length ? <section className="chat-inspector-group" aria-label="云电脑预览">
+                  {cloudPreviewRows.map(({ message, preview: item }) => (
+                    <button type="button" className="chat-inspector-item" key={item.id}
+                      onClick={event => openCloudPreview(item.id, event.currentTarget)}>
+                      <Monitor size={16} aria-hidden="true" />
+                      <span className="chat-inspector-item-copy"><strong>{item.name}</strong><small>{item.summary || `回答 ${message.sequence}`}</small></span>
+                      <ChevronRight size={14} className="chat-inspector-item-arrow" aria-hidden="true" />
+                    </button>
+                  ))}
+                </section> : <p className="chat-inspector-empty">暂无云电脑预览</p>}
+            </Tabs.Content>
+            <Tabs.Content value="citations" className="chat-inspector-body">
+              {preview ? (
+                <Motion.div key={`preview-${preview.messageId}-${preview.citation.chunk_id}`}
+                  className="chat-inspector-detail"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+                  <div className="chat-inspector-reference-card">
+                    <div className="chat-inspector-reference-heading">
+                      <FileText size={17} aria-hidden="true" />
+                      <div className="chat-inspector-reference-title">
+                        <h3 title={preview.citation.filename}>{preview.citation.filename}</h3>
+                        <p>
+                          {[
+                            preview.citation.knowledge_base_name,
+                            preview.citation.page_number ? `第 ${preview.citation.page_number} 页` : "",
+                            preview.citation.heading_path || "",
+                            `回答 ${citationRows[activeCitationIndex]?.message.sequence ?? ""}`,
+                          ].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="chat-inspector-reference-action">
+                      <AnimatePresence mode="wait" initial={false}>
+                        <Motion.div key={citationState?.state ?? "checking"} className="chat-inspector-status-motion"
+                          initial={{ opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }}
+                          transition={motionTransition.fade}>
+                          {citationState?.state === "changed" ? <p className="chat-inspector-status" role="status">原文已变化</p>
+                            : citationState?.state === "unavailable" ? <p className="chat-inspector-status" role="status">原文不可用</p>
+                            : citationState?.state === "unknown" ? <div className="chat-inspector-status-row">
+                              <p className="chat-inspector-status" role="status">无法确认原文状态</p>
+                              <button type="button" className="text-button" onClick={() => setCitationAttempt(value => value + 1)}>重试</button>
+                            </div>
+                            : citationState?.url ? <a className="chat-inspector-original" href={citationState.url}>
+                              <ExternalLink size={13} />查看当前原件</a>
+                            : <p className="chat-inspector-status" role="status">正在核对原文</p>}
+                        </Motion.div>
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                  <section className="chat-inspector-excerpt">
+                    <h4>原文摘录</h4>
+                    <blockquote className="chat-inspector-quote">{preview.citation.text}</blockquote>
+                  </section>
+                </Motion.div>
+              ) : (
+                <div className="chat-inspector-list-view">
+                  {!citationRows.length && !webSourceRows.length && <p className="chat-inspector-empty">暂无引用</p>}
+                  {!!citationRows.length && <section className="chat-inspector-group" aria-label="知识库引用">
+                    <h3>知识库</h3>
+                    {citationRows.map(({ message, citation }, idx) => (
+                      <Motion.button type="button" className={`chat-inspector-item${selectedCitationKey === `${message.id}:${citation.chunk_id}` ? " is-selected" : ""}`}
+                        key={`${message.id}:${citation.chunk_id}`}
+                        {...springChoice}
+                        onClick={() => openCitation(citation, message.id)}>
+                        <span className="chat-inspector-badge">{idx + 1}</span>
+                        <span className="chat-inspector-item-copy">
+                          <strong title={citation.filename}>{citation.filename}</strong>
+                          <small>{citation.knowledge_base_name}
+                            {citation.page_number ? ` · 第 ${citation.page_number} 页` : ""}
+                            {` · 回答 ${message.sequence}`}
+                          </small>
+                        </span>
+                        <ChevronRight size={14} className="chat-inspector-item-arrow" aria-hidden="true" />
+                      </Motion.button>
+                    ))}
+                  </section>}
+                  {!!webSourceRows.length && <section className="chat-inspector-group" aria-label="网页引用">
+                    <h3>网页</h3>
+                    {webSourceRows.map(({ message, source }) => (
+                      <a className="chat-inspector-item" key={`${message.id}:${source.source_id}`}
+                        href={source.url} target="_blank" rel="noopener noreferrer">
+                        <Globe size={16} aria-hidden="true" />
+                        <span className="chat-inspector-item-copy">
+                          <strong title={source.title}>{source.title}</strong>
+                          <small>{source.site_name || "网页来源"} · 回答 {message.sequence}</small>
+                        </span>
+                        <ExternalLink size={14} className="chat-inspector-item-arrow" aria-hidden="true" />
+                      </a>
+                    ))}
+                  </section>}
+                </div>
+              )}
+            </Tabs.Content>
+            <Tabs.Content value="traces" className="chat-inspector-body">
+              {trace ? (
+                <Motion.div key={`trace-${trace.id}`}
+                  className="chat-inspector-detail"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+                  <TraceInspector
+                    traceId={trace.id}
+                    knowledgeBaseId={trace.knowledge_base_id}
+                    knowledgeBaseName={trace.knowledge_base_name}
+                    userFacing
+                    onSelectChunk={chunkId => {
+                      const match = citationRows.find(row => row.citation.chunk_id === chunkId);
+                      if (match) openCitation(match.citation, match.message.id);
+                    }}
+                  />
+                </Motion.div>
+              ) : !traceRows.length ? <p className="chat-inspector-empty">暂无检索记录</p> : (
+                <section className="chat-inspector-group" aria-label="检索记录">
+                  {traceRows.map(({ message, item }, idx) => {
+                    const summary = traceSummaries[item.id];
+                    const primaryText = summary?.query?.trim() || item.knowledge_base_name || `检索记录 ${idx + 1}`;
+                    const secondaryParts = [
+                      summary?.query ? item.knowledge_base_name : "",
+                      summary ? (RETRIEVAL_MODES[summary.retrieval_mode] ?? summary.retrieval_mode) : "",
+                      summary ? `召回 ${summary.result_count} 条` : "",
+                      `回答 ${message.sequence}`,
+                    ].filter(Boolean);
+                    return (
+                      <Motion.button type="button" className="chat-inspector-item"
+                        key={`${message.id}:${item.id}`} {...springChoice} onClick={() => openTrace(item)}>
+                        <span className="chat-inspector-icon-badge" aria-hidden="true">
+                          <Search size={13} />
+                        </span>
+                        <span className="chat-inspector-item-copy">
+                          <strong title={primaryText}>{primaryText}</strong>
+                          <small>{secondaryParts.join(" · ")}</small>
+                        </span>
+                        <ChevronRight size={14} className="chat-inspector-item-arrow" aria-hidden="true" />
+                      </Motion.button>
+                    );
+                  })}
+                </section>
+              )}
+            </Tabs.Content>
+          </Tabs.Root>
+        </section>
+      </WorkspaceInspector>
       {editing && renameTarget?.id !== conversation?.id && (
         <Modal
           title="重命名对话"
           busy={modalBusy}
+          initialFocusSelector='.modal-form input'
           onClose={() => setEditing(false)}
         >
           <form className="modal-form" onSubmit={(event) => void rename(event)}>
@@ -1808,10 +2217,12 @@ export function ChatWorkspace({
         <Modal
           title="删除对话"
           busy={modalBusy}
+          initialFocusSelector='.modal-footer .secondary'
           onClose={() => setDeleting(null)}
         >
           <div className="modal-form">
-            <p className="delete-conversation-name">{deleting.title}</p>
+            <p className="confirm-copy">将删除这条对话及其消息，删除后不可恢复。</p>
+            <p className="confirm-target" title={deleting.title}>{deleting.title}</p>
             {modalError && (
               <p className="form-error" role="alert">
                 {modalError}
@@ -1826,7 +2237,7 @@ export function ChatWorkspace({
                 取消
               </button>
               <button
-                className="primary delete-confirm"
+                className="button-danger"
                 disabled={modalBusy}
                 onClick={() => void remove()}
               >

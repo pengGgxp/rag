@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useState } from "react";
 import { ExternalLink, FolderOpen, Loader2, Monitor, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
 import { request } from "./api";
-import { Dialog } from "../components/ui/dialog";
 import { Tooltip } from "../components/ui/tooltip";
+import { Motion } from "../components/ui/motion";
+import { transition as motionTransition } from "@animate-ui/react/utils/motion";
 import { useCloudComputer } from "./cloud-computer-context";
 import { previewReady } from "./cloud-computer-state";
 import { CloudStatusError, EndCloudComputer } from "./cloud-computer";
@@ -97,7 +97,8 @@ export function PreviewSurface({ id, standalone = false, onClose }: {
         {!frameLoaded && <div className="cloud-preview-loading" role="status"><Loader2 size={20} className="spin" />正在打开预览</div>}
         <iframe key={url} src={url} title={title} referrerPolicy="no-referrer"
           sandbox="allow-scripts allow-forms allow-same-origin allow-downloads" onLoad={() => setFrameLoaded(true)} />
-      </> : <div className="cloud-preview-empty" role="status"><Monitor size={28} /><p>{previewError || summary}</p>
+      </> : <div className="cloud-preview-empty" role="status"><Monitor size={28} /><Motion.p key={previewError || summary}
+        initial={{ opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }} transition={motionTransition.fade}>{previewError || summary}</Motion.p>
         {computer?.stop_reason_text && <p className="cloud-preview-stop-reason">{computer.stop_reason_text}</p>}
         {ended
           && <Link className="cloud-files-link" href="/resources"><FolderOpen size={15} />查看文件</Link>}
@@ -117,47 +118,4 @@ export function PreviewResultAction({ id, name }: { id: string; name: string }) 
     <ExternalLink size={15} aria-hidden="true" /><span>{ready ? "打开预览" : "查看预览状态"}</span>
     {!ready && detail?.preview.terminal && <small>已结束</small>}
   </button>;
-}
-
-export function ConversationPreview() {
-  const { store } = useCloudComputer();
-  const [opened, setOpened] = useState<string | null>(null);
-  const [narrow, setNarrow] = useState(false);
-  const [restoreFocusSelector, setRestoreFocusSelector] = useState<string>();
-  const trigger = useRef<HTMLElement | null>(null);
-  const close = useCallback(() => {
-    setOpened(null);
-    requestAnimationFrame(() => { if (trigger.current?.isConnected) trigger.current.focus(); });
-  }, []);
-  useEffect(() => {
-    const show = (event: Event) => {
-      const detail = (event as CustomEvent<{ id: string; trigger?: HTMLElement }>).detail;
-      trigger.current = detail.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-      setRestoreFocusSelector(trigger.current?.id ? `#${CSS.escape(trigger.current.id)}` : undefined);
-      setOpened(detail.id);
-    };
-    const resize = () => setNarrow(window.innerWidth < 1000);
-    resize(); window.addEventListener("resize", resize); window.addEventListener("zhiku:preview", show);
-    const revoke = () => setOpened(null);
-    window.addEventListener("rag-session-expired", revoke); window.addEventListener("rag-session-ended", revoke);
-    return () => {
-      window.removeEventListener("resize", resize); window.removeEventListener("zhiku:preview", show);
-      window.removeEventListener("rag-session-expired", revoke); window.removeEventListener("rag-session-ended", revoke);
-    };
-  }, [store]);
-  useEffect(() => {
-    if (!opened || narrow) return;
-    document.body.classList.add("has-cloud-preview");
-    document.querySelector<HTMLButtonElement>(".cloud-preview-dock button")?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented
-        && !document.querySelector('[role="dialog"][data-state="open"]')) close();
-    };
-    window.addEventListener("keydown", escape);
-    return () => { document.body.classList.remove("has-cloud-preview"); window.removeEventListener("keydown", escape); };
-  }, [opened, narrow, close]);
-  return opened ? narrow
-    ? <Dialog title="成果预览" fullScreen onClose={close} restoreFocusSelector={restoreFocusSelector}><PreviewSurface key={opened} id={opened} onClose={close} /></Dialog>
-    : createPortal(<aside className="cloud-preview-dock"><PreviewSurface key={opened} id={opened} onClose={close} /></aside>, document.body)
-    : null;
 }

@@ -7,7 +7,3 @@
 .cloud-status-error > span { flex: 1; overflow-wrap: anywhere; }
 .cloud-status-error > svg { flex-shrink: 0; }
 .cloud-status-error .icon-button { width: 44px; height: 44px; flex: 0 0 44px; }
-.cloud-end-confirm { padding: 20px 24px 24px; }
-.cloud-end-confirm p { margin: 0 0 24px; color: var(--muted); line-height: 1.7; }
-.cloud-end-confirm button { min-height: 44px; }
-.cloud-end-confirm .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }

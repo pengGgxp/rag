@@ -1,0 +1,1206 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>上传任务原型</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --background: #f8fafc;
+        --surface: #ffffff;
+        --surface-muted: #f1f5f9;
+        --ink: #172033;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --brand: #2563eb;
+        --brand-hover: #1d4ed8;
+        --brand-soft: #eff6ff;
+        --focus-ring: #2563eb;
+        --success: #16a34a;
+        --success-soft: #f0fdf4;
+        --warning: #b45309;
+        --warning-soft: #fffbeb;
+        --danger: #dc2626;
+        --danger-soft: #fef2f2;
+        --form-touch-height: 44px;
+        font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+        color: var(--ink);
+        background: var(--background);
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+      }
+
+      * {
+        box-sizing: border-box;
+        letter-spacing: 0;
+      }
+
+      body {
+        min-width: 320px;
+        min-height: 100vh;
+        margin: 0;
+        background: var(--background);
+        color: var(--ink);
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      button {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border: 0;
+        border-radius: 6px;
+        padding: 0 12px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+
+      button:focus-visible,
+      input:focus-visible,
+      label:focus-within {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .preview-stage {
+        min-height: 100vh;
+      }
+
+      .task-entry {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        z-index: 1;
+        min-height: 44px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        box-shadow: 0 4px 18px #17203314;
+        font-weight: 600;
+      }
+
+      .task-entry:hover {
+        background: var(--surface-muted);
+      }
+
+      .task-entry-count {
+        display: inline-grid;
+        min-width: 22px;
+        height: 22px;
+        place-items: center;
+        border-radius: 11px;
+        padding: 0 6px;
+        background: var(--brand-soft);
+        color: var(--brand);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      dialog {
+        width: min(700px, calc(100vw - 32px));
+        max-width: none;
+        max-height: min(820px, calc(100dvh - 32px));
+        margin: auto;
+        overflow: visible;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0;
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 24px 72px #17203330;
+      }
+
+      dialog::backdrop {
+        background: #17203370;
+      }
+
+      .dialog-shell {
+        display: flex;
+        max-height: min(820px, calc(100dvh - 32px));
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .dialog-header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        min-height: 72px;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        border-bottom: 1px solid var(--line);
+        padding: 12px 20px;
+        background: var(--surface);
+      }
+
+      .header-title {
+        min-width: 0;
+      }
+
+      .header-context {
+        margin: 0 0 2px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .header-actions {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .close-button {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .close-button:hover {
+        background: var(--surface-muted);
+        color: var(--ink);
+      }
+
+      .back-button {
+        color: var(--muted);
+      }
+
+      .back-button:hover {
+        background: var(--surface-muted);
+        color: var(--ink);
+      }
+
+      .dialog-content {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 20px 24px 24px;
+      }
+
+      .dropzone {
+        display: grid;
+        gap: 14px;
+        border: 1px dashed #b9c7d8;
+        border-radius: 8px;
+        padding: 18px;
+        background: #fbfdff;
+        transition: border-color 120ms ease, background-color 120ms ease;
+      }
+
+      .dropzone.is-dragging {
+        border-color: var(--brand);
+        background: var(--brand-soft);
+      }
+
+      .drop-copy {
+        min-width: 0;
+      }
+
+      .drop-copy h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .drop-copy p {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .source-actions,
+      .selection-footer,
+      .section-heading,
+      .task-heading,
+      .task-actions,
+      .document-heading {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .primary,
+      .secondary,
+      .text-button {
+        min-height: 40px;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+
+      .primary {
+        border: 1px solid var(--brand);
+        background: var(--brand);
+        color: #fff;
+        font-weight: 600;
+      }
+
+      .primary:hover:not(:disabled) {
+        border-color: var(--brand-hover);
+        background: var(--brand-hover);
+      }
+
+      .secondary {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+      }
+
+      .secondary:hover:not(:disabled) {
+        background: var(--surface-muted);
+      }
+
+      .text-button {
+        color: var(--brand);
+        font-weight: 600;
+      }
+
+      .text-button:hover:not(:disabled) {
+        background: var(--brand-soft);
+      }
+
+      .file-input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        clip-path: inset(50%);
+      }
+
+      .file-picker {
+        position: relative;
+      }
+
+      .file-picker:focus-within {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+
+      .file-picker label {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        padding: 0 13px;
+        background: var(--brand);
+        color: #fff;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
+      .file-picker label:hover {
+        background: var(--brand-hover);
+      }
+
+      .file-picker input:focus-visible + label {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 3px;
+      }
+
+      .file-picker input:disabled + label {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+
+      .file-limits {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      .selection-panel {
+        margin-top: 16px;
+        border-top: 1px solid var(--line);
+        padding-top: 14px;
+      }
+
+      .section-heading {
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .section-heading h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .count-label {
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .selection-list,
+      .task-list,
+      .document-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .selection-item,
+      .document-row {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 0;
+      }
+
+      .selection-item + .selection-item,
+      .document-row + .document-row {
+        border-top: 1px solid var(--line);
+      }
+
+      .document-row.is-recent {
+        background: var(--brand-soft);
+      }
+
+      .document-recent {
+        flex: 0 0 auto;
+        color: var(--brand);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .file-type {
+        display: inline-grid;
+        width: 36px;
+        height: 40px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: 5px;
+        background: var(--surface-muted);
+        color: var(--muted);
+        font-size: 9px;
+        font-weight: 700;
+      }
+
+      .file-name {
+        min-width: 0;
+        flex: 1 1 auto;
+        overflow-wrap: anywhere;
+        font-weight: 500;
+      }
+
+      .file-size {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .remove-file {
+        min-width: 44px;
+        min-height: 44px;
+        flex: 0 0 auto;
+        padding: 0 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .remove-file:hover {
+        background: var(--surface-muted);
+        color: var(--ink);
+      }
+
+      .selection-footer {
+        justify-content: space-between;
+        margin-top: 8px;
+      }
+
+      .selection-message {
+        min-height: 20px;
+        margin: 6px 0 0;
+        color: var(--danger);
+        font-size: 12px;
+      }
+
+      .tasks-section {
+        margin-top: 24px;
+      }
+
+      .task-heading {
+        justify-content: space-between;
+        margin-bottom: 4px;
+      }
+
+      .task-heading h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .task-row {
+        min-width: 0;
+        border-top: 1px solid var(--line);
+        padding: 14px 0;
+      }
+
+      .task-topline {
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .task-copy {
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .task-file {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .task-file .file-type {
+        width: 34px;
+        height: 38px;
+      }
+
+      .task-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px 12px;
+        margin-top: 6px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .task-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+      }
+
+      .status-uploading {
+        color: var(--brand);
+      }
+
+      .status-processing {
+        color: var(--warning);
+      }
+
+      .status-failed {
+        color: var(--danger);
+      }
+
+      .task-progress {
+        width: 100%;
+        height: 5px;
+        margin-top: 11px;
+        appearance: none;
+        border: 0;
+        border-radius: 4px;
+        background: var(--surface-muted);
+      }
+
+      .task-progress::-webkit-progress-bar {
+        border-radius: 4px;
+        background: var(--surface-muted);
+      }
+
+      .task-progress::-webkit-progress-value {
+        border-radius: 4px;
+        background: var(--brand);
+      }
+
+      .task-progress::-moz-progress-bar {
+        border-radius: 4px;
+        background: var(--brand);
+      }
+
+      .task-error {
+        margin: 9px 0 0;
+        border-left: 2px solid var(--danger);
+        padding: 2px 0 2px 10px;
+        color: #991b1b;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .task-actions {
+        justify-content: flex-end;
+        margin-top: 8px;
+      }
+
+      .task-actions .primary,
+      .task-actions .secondary,
+      .task-actions .text-button {
+        min-height: 36px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+
+      .remove-confirmation {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+
+      .remove-confirmation p {
+        flex: 1 1 210px;
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .empty-state {
+        border-top: 1px solid var(--line);
+        padding: 22px 0;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      .document-heading {
+        justify-content: space-between;
+        margin: 0 0 8px;
+      }
+
+      .document-heading p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .document-status {
+        flex: 0 0 auto;
+        border-radius: 4px;
+        padding: 3px 7px;
+        background: var(--success-soft);
+        color: #166534;
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .document-status.is-processing {
+        background: var(--warning-soft);
+        color: var(--warning);
+      }
+
+      .toast {
+        position: absolute;
+        right: 16px;
+        bottom: 16px;
+        left: 16px;
+        z-index: 3;
+        display: flex;
+        max-width: 520px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 auto;
+        border: 1px solid #bbf7d0;
+        border-radius: 8px;
+        padding: 10px 12px;
+        background: var(--success-soft);
+        box-shadow: 0 8px 26px #1720331a;
+      }
+
+      .toast-copy {
+        min-width: 0;
+      }
+
+      .toast-copy strong {
+        display: block;
+        color: #166534;
+        font-size: 13px;
+      }
+
+      .toast-copy span {
+        display: block;
+        margin-top: 1px;
+        color: #3f6650;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .toast .text-button {
+        min-height: 40px;
+        flex: 0 0 auto;
+        padding: 0 8px;
+        font-size: 12px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      @media (max-width: 700px) {
+        .task-entry {
+          right: 16px;
+          bottom: 16px;
+        }
+
+        dialog {
+          width: 100vw;
+          height: 100dvh;
+          max-height: 100dvh;
+          border: 0;
+          border-radius: 0;
+        }
+
+        .dialog-shell {
+          height: 100dvh;
+          max-height: 100dvh;
+        }
+
+        .dialog-header {
+          min-height: 56px;
+          padding: 8px 12px 8px 16px;
+        }
+
+        .close-button {
+          width: var(--form-touch-height);
+          height: var(--form-touch-height);
+        }
+
+        .dialog-content {
+          padding: 16px 16px 24px;
+        }
+
+        .dropzone {
+          gap: 12px;
+          padding: 15px;
+        }
+
+        .source-actions > *,
+        .source-actions .file-picker,
+        .source-actions .file-picker label {
+          min-height: var(--form-touch-height);
+        }
+
+        .source-actions {
+          gap: 8px;
+        }
+
+        .file-picker label,
+        .source-actions .secondary {
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+
+        .task-actions .primary,
+        .task-actions .secondary,
+        .task-actions .text-button,
+        .remove-confirmation button {
+          min-height: var(--form-touch-height);
+        }
+
+        .task-actions {
+          gap: 6px;
+        }
+
+        .task-actions button {
+          flex: 1 1 auto;
+        }
+
+        .toast {
+          right: 10px;
+          bottom: 10px;
+          left: 10px;
+          gap: 6px;
+          padding: 9px;
+        }
+
+        .toast .text-button {
+          white-space: normal;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="preview-stage">
+      <button class="task-entry" id="taskEntry" type="button" aria-haspopup="dialog">
+        <span>上传任务</span>
+        <span class="task-entry-count" id="taskEntryCount" aria-live="polite"></span>
+      </button>
+    </main>
+
+    <dialog id="uploadDialog" aria-labelledby="dialogTitle">
+      <div class="dialog-shell">
+        <header class="dialog-header">
+          <div class="header-title">
+            <p class="header-context">知识库 / 产品手册</p>
+            <h1 id="dialogTitle" tabindex="-1">上传文档</h1>
+          </div>
+          <div class="header-actions">
+            <button class="back-button" id="backButton" type="button" hidden>返回任务</button>
+            <button class="close-button" id="closeButton" type="button">关闭</button>
+          </div>
+        </header>
+
+        <div class="dialog-content" id="taskView">
+          <section class="dropzone" id="dropzone" aria-label="添加文档">
+            <div class="drop-copy">
+              <h2>添加文档</h2>
+              <p>选择文件或文件夹，也可以拖拽到此处</p>
+            </div>
+            <div class="source-actions">
+              <div class="file-picker">
+                <input class="file-input" id="fileInput" type="file" multiple
+                  accept=".pdf,.docx,.md,.txt,.html,.csv,.xlsx,.zip" aria-label="选择要上传的文件">
+                <label for="fileInput">选择文件</label>
+              </div>
+              <div class="file-picker">
+                <input class="file-input" id="folderInput" type="file" multiple
+                  webkitdirectory directory aria-label="选择要上传的文件夹">
+                <label class="secondary" for="folderInput">选择文件夹</label>
+              </div>
+            </div>
+            <p class="file-limits">支持 PDF、DOCX、MD、TXT、HTML、CSV、XLSX 和 ZIP。单文件最大 200 MiB；每批最多 200 个文件、500 MiB。</p>
+          </section>
+
+          <section class="selection-panel" id="selectionPanel" aria-labelledby="selectionTitle" hidden>
+            <div class="section-heading">
+              <h2 id="selectionTitle">待上传</h2>
+              <span class="count-label" id="selectionCount"></span>
+            </div>
+            <ul class="selection-list" id="selectionList"></ul>
+            <p class="selection-message" id="selectionMessage" role="alert"></p>
+            <div class="selection-footer">
+              <button class="text-button" id="clearSelection" type="button">清空待上传</button>
+              <button class="primary" id="enqueueButton" type="button">上传文档</button>
+            </div>
+          </section>
+
+          <section class="tasks-section" aria-labelledby="taskHeading">
+            <div class="task-heading">
+              <h2 id="taskHeading">上传任务</h2>
+              <span class="count-label" id="taskCount" aria-live="polite"></span>
+            </div>
+            <ul class="task-list" id="taskList"></ul>
+            <p class="empty-state" id="emptyState" hidden>没有需要处理的任务</p>
+          </section>
+        </div>
+
+        <div class="dialog-content" id="documentView" hidden>
+          <div class="document-heading">
+            <p id="documentSummary"></p>
+          </div>
+          <ul class="document-list" id="documentList"></ul>
+        </div>
+
+        <div class="toast" id="successToast" role="status" aria-live="polite" hidden>
+          <div class="toast-copy">
+            <strong id="toastTitle">上传完成</strong>
+            <span id="toastMessage"></span>
+          </div>
+          <button class="text-button" id="viewDocumentsButton" type="button">查看文档</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script>
+      const dialog = document.querySelector("#uploadDialog");
+      const taskEntry = document.querySelector("#taskEntry");
+      const taskEntryCount = document.querySelector("#taskEntryCount");
+      const closeButton = document.querySelector("#closeButton");
+      const backButton = document.querySelector("#backButton");
+      const dialogTitle = document.querySelector("#dialogTitle");
+      const taskView = document.querySelector("#taskView");
+      const documentView = document.querySelector("#documentView");
+      const fileInput = document.querySelector("#fileInput");
+      const folderInput = document.querySelector("#folderInput");
+      const dropzone = document.querySelector("#dropzone");
+      const selectionPanel = document.querySelector("#selectionPanel");
+      const selectionList = document.querySelector("#selectionList");
+      const selectionCount = document.querySelector("#selectionCount");
+      const selectionMessage = document.querySelector("#selectionMessage");
+      const enqueueButton = document.querySelector("#enqueueButton");
+      const taskList = document.querySelector("#taskList");
+      const taskCount = document.querySelector("#taskCount");
+      const emptyState = document.querySelector("#emptyState");
+      const successToast = document.querySelector("#successToast");
+      const toastTitle = document.querySelector("#toastTitle");
+      const toastMessage = document.querySelector("#toastMessage");
+      const documentSummary = document.querySelector("#documentSummary");
+      const documentList = document.querySelector("#documentList");
+      const viewDocumentsButton = document.querySelector("#viewDocumentsButton");
+      const clearSelectionButton = document.querySelector("#clearSelection");
+      const maxFileBytes = 200 * 1024 * 1024;
+      const maxBatchBytes = 500 * 1024 * 1024;
+      const maxBatchCount = 200;
+      let selectedFiles = [];
+      let addingFiles = false;
+      let toastTimer;
+      let progressTimer;
+      let taskId = 4;
+      let recentlyUploaded = new Set();
+      let docs = [
+        { id: "doc-1", name: "API 字段清单.xlsx", state: "processing" },
+      ];
+      let tasks = [
+        { id: "task-1", name: "产品手册_安装指南.pdf", type: "PDF", size: "8.4 MiB", state: "uploading", progress: 67 },
+        { id: "task-2", name: "API 字段清单.xlsx", type: "XLSX", size: "1.2 MiB", state: "processing", documentId: "doc-1" },
+        { id: "task-3", name: "版本发布说明.docx", type: "DOCX", size: "640 KiB", state: "failed",
+          error: "上传中断，文件尚未完成。重试只会继续处理此文件。" },
+      ];
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, character => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[character]);
+      }
+
+      function updateCounts() {
+        const pending = tasks.length;
+        taskCount.textContent = `${pending} 项未完成`;
+        taskEntryCount.textContent = pending ? pending : "";
+        taskEntry.setAttribute("aria-label", pending ? `打开上传任务，${pending} 项未完成` : "打开上传任务");
+        emptyState.hidden = pending > 0;
+        taskList.hidden = pending === 0;
+      }
+
+      function renderTasks() {
+        taskList.innerHTML = tasks.map(task => {
+          const statusClass = task.state === "failed" ? "status-failed"
+            : task.state === "processing" ? "status-processing" : "status-uploading";
+          const statusText = task.state === "failed" ? "需要处理"
+            : task.state === "processing" ? "处理中" : task.state === "queued" ? "等待上传" : "正在上传";
+          const progress = task.state === "uploading"
+            ? `<progress class="task-progress" max="100" value="${task.progress}" aria-label="${escapeHtml(task.name)}上传进度 ${task.progress}%"></progress>`
+            : "";
+          const error = task.error ? `<p class="task-error" role="alert">${escapeHtml(task.error)}</p>` : "";
+          const actions = task.state === "failed"
+            ? task.confirmRemove
+              ? `<div class="remove-confirmation" role="group" aria-label="确认移除任务">
+                   <p>只移除任务记录，不会删除已上传文档。</p>
+                   <button class="primary" type="button" data-action="confirm-remove" data-id="${task.id}">确认移除任务</button>
+                   <button class="secondary" type="button" data-action="keep-task" data-id="${task.id}">保留任务</button>
+                 </div>`
+              : `<div class="task-actions">
+                   <button class="primary" type="button" data-action="retry" data-id="${task.id}">重试</button>
+                   <button class="text-button" type="button" data-action="ask-remove" data-id="${task.id}">移除任务</button>
+                 </div>`
+            : task.documentId
+              ? `<div class="task-actions"><button class="text-button" type="button" data-action="view-documents">查看文档</button></div>`
+              : "";
+          return `<li class="task-row">
+            <div class="task-topline">
+              <span class="file-type" aria-hidden="true">${escapeHtml(task.type)}</span>
+              <div class="task-copy">
+                <div class="task-file"><span class="file-name">${escapeHtml(task.name)}</span><span class="file-size">${escapeHtml(task.size)}</span></div>
+                <div class="task-meta">
+                  <span class="task-state ${statusClass}">${statusText}</span>
+                  <span>产品手册</span>
+                  ${task.state === "uploading" ? `<span>${task.progress}%</span>` : ""}
+                </div>
+              </div>
+            </div>
+            ${progress}${error}${actions}
+          </li>`;
+        }).join("");
+        updateCounts();
+      }
+
+      function formatSize(bytes) {
+        if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+        return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+      }
+
+      function fileType(name) {
+        const extension = name.split(".").pop() || "FILE";
+        return extension.slice(0, 5).toUpperCase();
+      }
+
+      function displayFileName(file) {
+        return file.webkitRelativePath || file.name;
+      }
+
+      function currentBatchBytes(extra = null) {
+        return selectedFiles.reduce((sum, file) => sum + file.size, extra?.size || 0);
+      }
+
+      function renderSelection() {
+        selectionPanel.hidden = selectedFiles.length === 0;
+        selectionCount.textContent = `${selectedFiles.length} 个文档`;
+        selectionList.innerHTML = selectedFiles.map((file, index) => `
+          <li class="selection-item">
+            <span class="file-type" aria-hidden="true">${escapeHtml(fileType(file.name))}</span>
+            <span class="file-name">${escapeHtml(displayFileName(file))}</span>
+            <span class="file-size">${formatSize(file.size)}</span>
+            <button class="remove-file" type="button" data-remove-file="${index}" aria-label="移除待上传的${escapeHtml(displayFileName(file))}">移除</button>
+          </li>`).join("");
+        enqueueButton.disabled = selectedFiles.length === 0 || addingFiles;
+      }
+
+      function addFiles(fileList) {
+        const incoming = Array.from(fileList || []);
+        const issues = [];
+        selectionMessage.textContent = "";
+        for (const file of incoming) {
+          if (file.size > maxFileBytes) {
+            issues.push(`${file.name} 超过单文件大小限制`);
+            continue;
+          }
+          if (selectedFiles.length >= maxBatchCount || currentBatchBytes(file) > maxBatchBytes) {
+            issues.push(`${file.name} 未加入，本批最多 200 个文档、500 MiB`);
+            continue;
+          }
+          if (selectedFiles.some(item => displayFileName(item) === displayFileName(file) && item.size === file.size && item.lastModified === file.lastModified)) {
+            issues.push(`${file.name} 已在待上传列表中`);
+            continue;
+          }
+          selectedFiles.push(file);
+        }
+        if (issues.length) selectionMessage.textContent = issues.join("；");
+        renderSelection();
+      }
+
+      function addDocument(task, state = "processing") {
+        if (task.documentId && docs.some(document => document.id === task.documentId)) return task.documentId;
+        const id = task.documentId || `doc-${taskId++}`;
+        task.documentId = id;
+        docs.push({ id, name: task.name, state });
+        return id;
+      }
+
+      function finishTask(id) {
+        const task = tasks.find(item => item.id === id);
+        if (!task) return;
+        const documentId = addDocument(task, "ready");
+        const document = docs.find(item => item.id === documentId);
+        if (document) document.state = "ready";
+        tasks = tasks.filter(item => item.id !== id);
+        renderTasks();
+        showSuccess([task.name], [documentId]);
+      }
+
+      function showSuccess(names, documentIds) {
+        recentlyUploaded = new Set(documentIds);
+        window.clearTimeout(toastTimer);
+        toastTitle.textContent = names.length > 1 ? `${names.length} 个文档已上传` : "上传完成";
+        toastMessage.textContent = names.join("、");
+        successToast.hidden = false;
+        toastTimer = window.setTimeout(() => { successToast.hidden = true; }, 9000);
+      }
+
+      function renderDocuments() {
+        documentSummary.textContent = docs.length
+          ? `本次上传的 ${docs.length} 个文档`
+          : "还没有已上传的文档";
+        documentList.innerHTML = docs.map(document => {
+          const recent = recentlyUploaded.has(document.id);
+          return `<li class="document-row${recent ? " is-recent" : ""}">
+            <span class="file-type" aria-hidden="true">${escapeHtml(fileType(document.name))}</span>
+            <span class="file-name">${escapeHtml(document.name)}</span>
+            ${recent ? '<span class="document-recent">刚上传</span>' : ""}
+            <span class="document-status${document.state === "processing" ? " is-processing" : ""}">
+              ${document.state === "processing" ? "处理中" : "可检索"}
+            </span>
+          </li>`;
+        }).join("");
+      }
+
+      function showDocumentView() {
+        renderDocuments();
+        taskView.hidden = true;
+        documentView.hidden = false;
+        dialogTitle.textContent = "已上传文档";
+        backButton.hidden = false;
+        successToast.hidden = true;
+        backButton.focus();
+      }
+
+      function showTaskView() {
+        documentView.hidden = true;
+        taskView.hidden = false;
+        dialogTitle.textContent = "上传文档";
+        backButton.hidden = true;
+        dialogTitle.focus();
+      }
+
+      function openDialog() {
+        if (!dialog.open) dialog.showModal();
+        taskEntry.hidden = true;
+        window.requestAnimationFrame(() => fileInput.focus());
+      }
+
+      function closeDialog() {
+        if (dialog.open) dialog.close();
+        taskEntry.hidden = false;
+        taskEntry.focus();
+      }
+
+      function startRetry(id) {
+        const task = tasks.find(item => item.id === id);
+        if (!task || task.state !== "failed") return;
+        task.state = "uploading";
+        task.progress = 0;
+        task.error = "";
+        task.confirmRemove = false;
+        renderTasks();
+      }
+
+      taskList.addEventListener("click", event => {
+        const button = event.target.closest("button[data-action]");
+        if (!button) return;
+        const { action, id } = button.dataset;
+        if (action === "retry") startRetry(id);
+        if (action === "ask-remove") {
+          const task = tasks.find(item => item.id === id);
+          if (task) task.confirmRemove = true;
+          renderTasks();
+        }
+        if (action === "keep-task") {
+          const task = tasks.find(item => item.id === id);
+          if (task) task.confirmRemove = false;
+          renderTasks();
+        }
+        if (action === "confirm-remove") {
+          tasks = tasks.filter(item => item.id !== id);
+          renderTasks();
+        }
+        if (action === "view-documents") showDocumentView();
+      });
+
+      selectionList.addEventListener("click", event => {
+        const button = event.target.closest("button[data-remove-file]");
+        if (!button) return;
+        selectedFiles.splice(Number(button.dataset.removeFile), 1);
+        selectionMessage.textContent = "";
+        renderSelection();
+      });
+
+      fileInput.addEventListener("change", () => {
+        addFiles(fileInput.files);
+        fileInput.value = "";
+      });
+
+      folderInput.addEventListener("change", () => {
+        addFiles(folderInput.files);
+        folderInput.value = "";
+      });
+
+      clearSelectionButton.addEventListener("click", () => {
+        selectedFiles = [];
+        selectionMessage.textContent = "";
+        renderSelection();
+      });
+
+      enqueueButton.addEventListener("click", () => {
+        if (addingFiles || !selectedFiles.length) return;
+        addingFiles = true;
+        enqueueButton.disabled = true;
+        const queued = selectedFiles.map(file => ({
+          id: `task-${taskId++}`,
+          name: displayFileName(file),
+          type: fileType(file.name),
+          size: formatSize(file.size),
+          state: "queued",
+          progress: 0,
+        }));
+        selectedFiles = [];
+        renderSelection();
+        tasks = [...queued, ...tasks];
+        renderTasks();
+        addingFiles = false;
+        renderSelection();
+      });
+
+      dropzone.addEventListener("dragover", event => {
+        event.preventDefault();
+        dropzone.classList.add("is-dragging");
+      });
+
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("is-dragging"));
+      dropzone.addEventListener("drop", event => {
+        event.preventDefault();
+        dropzone.classList.remove("is-dragging");
+        addFiles(event.dataTransfer.files);
+      });
+
+      taskEntry.addEventListener("click", openDialog);
+      closeButton.addEventListener("click", closeDialog);
+      backButton.addEventListener("click", showTaskView);
+      viewDocumentsButton.addEventListener("click", showDocumentView);
+      dialog.addEventListener("cancel", event => {
+        event.preventDefault();
+        closeDialog();
+      });
+      dialog.addEventListener("close", () => {
+        taskEntry.hidden = false;
+      });
+
+      renderTasks();
+      taskEntry.hidden = true;
+      dialog.showModal();
+      window.setTimeout(() => fileInput.focus(), 0);
+
+      progressTimer = window.setInterval(() => {
+        const active = tasks.find(task => task.state === "uploading" || task.state === "queued");
+        if (!active) return;
+        active.state = "uploading";
+        active.progress = Math.min(100, active.progress + 7);
+        if (active.progress >= 100) {
+          active.state = "processing";
+          addDocument(active, "processing");
+          renderTasks();
+          window.setTimeout(() => finishTask(active.id), 2100);
+        } else {
+          renderTasks();
+        }
+      }, 700);
+
+      window.setTimeout(() => {
+        const active = tasks.find(task => task.id === "task-2");
+        if (active?.state === "processing") finishTask(active.id);
+      }, 8500);
+
+      window.addEventListener("beforeunload", () => window.clearInterval(progressTimer));
+    </script>
+  </body>
+</html>

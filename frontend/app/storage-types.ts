@@ -3,6 +3,7 @@ export const GiB = 1024 ** 3;
 export function bytes(value: number) {
   if (value >= GiB) return `${(value / GiB).toLocaleString(undefined, { maximumFractionDigits: 2 })} GiB`;
   if (value >= MiB) return `${(value / MiB).toLocaleString(undefined, { maximumFractionDigits: 2 })} MiB`;
+  if (value >= 1024) return `${(value / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KiB`;
   return `${value.toLocaleString()} B`;
 }
 export type StoragePackage = { id: string; name: string; storage_bytes: number; download_bytes: number;

@@ -3,143 +3,107 @@
 import {
   ArrowLeft,
   BookOpen,
-  FolderClosed,
   Plus,
-  Search,
-  Settings2,
 } from "lucide-react";
+import { SearchInput } from "../components/ui/search-input";
+import { useMemo } from "react";
 import type {
   KnowledgeBase,
-  KnowledgeView,
   WorkspaceScreen,
 } from "./workspace-types";
 
 export function KnowledgeNavigation({
   screen,
-  view,
   selected,
-  libraries,
   filteredLibraries,
-  activeDocumentCount,
   librarySearch,
   libraryLoading,
   canEdit,
   onCatalog,
-  onViewChange,
   onLibrarySearchChange,
   onOpenLibrary,
   onCreateLibrary,
 }: {
   screen: WorkspaceScreen;
-  view: KnowledgeView;
   selected?: KnowledgeBase;
-  libraries: KnowledgeBase[];
   filteredLibraries: KnowledgeBase[];
-  activeDocumentCount: number;
   librarySearch: string;
   libraryLoading: boolean;
   canEdit: boolean;
   onCatalog: () => void;
-  onViewChange: (view: KnowledgeView) => void;
   onLibrarySearchChange: (value: string) => void;
   onOpenLibrary: (id: string) => void;
   onCreateLibrary: () => void;
 }) {
+  // 切换列表包含当前知识库并标记为选中，让面板始终能回答「我在哪」；
+  // 其它库按最近 5 个展示，其余通过「全部知识库」进入目录页。
+  const visibleLibraries = useMemo(() => {
+    const current = filteredLibraries.find((library) => library.id === selected?.id);
+    const others = filteredLibraries.filter((library) => library.id !== selected?.id).slice(0, 5);
+    return current ? [current, ...others] : others;
+  }, [filteredLibraries, selected?.id]);
   return (
-    <>
+    <div className="panel-stack">
+      {/* 上段：层级返回。返回上级表达的是层级而非同级选项，因此与下方的
+          集合列表用 hairline 分开，不再和分区导航混排。 */}
       {screen === "knowledge" && selected && (
-        <nav className="knowledge-navigation" aria-label="知识库管理">
-          <button className="back-link" onClick={onCatalog}>
-            <ArrowLeft size={15} />
-            全部知识库
-          </button>
-          <div className="knowledge-navigation-title">
-            <BookOpen size={18} />
-            <strong>{selected.name}</strong>
-          </div>
-          <button
-            className={view === "documents" ? "selected" : ""}
-            onClick={() => onViewChange("documents")}
-            aria-current={view === "documents" ? "page" : undefined}
-          >
-            <FolderClosed size={16} />
-            文档<span>{activeDocumentCount}</span>
-          </button>
-          <button
-            className={view === "retrieval" ? "selected" : ""}
-            disabled={selected.status === "archived"}
-            onClick={() => onViewChange("retrieval")}
-            aria-current={view === "retrieval" ? "page" : undefined}
-          >
-            <Search size={16} />
-            检索测试
-          </button>
-          <button
-            className={view === "settings" ? "selected" : ""}
-            onClick={() => onViewChange("settings")}
-            aria-current={view === "settings" ? "page" : undefined}
-          >
-            <Settings2 size={16} />
-            配置
-          </button>
-        </nav>
+        <button className="panel-item panel-back" onClick={onCatalog}>
+          <ArrowLeft size={16} />
+          <span>全部知识库</span>
+        </button>
       )}
       {screen !== "catalog" && (
-        <>
-          <div className="sidebar-section-heading">
+        <section className="knowledge-switcher" aria-label="切换知识库">
+          <div className="panel-group-heading">
             <span>切换知识库</span>
-            <span className="sidebar-heading-actions">
-              <span>{libraries.length}</span>
-              <button
-                className="icon-button"
-                title="新建知识库"
-                aria-label="新建知识库"
-                disabled={!canEdit}
-                onClick={onCreateLibrary}
-              >
-                <Plus size={16} />
-              </button>
-            </span>
+            <button
+              type="button"
+              className="panel-heading-action"
+              title="新建知识库"
+              aria-label="新建知识库"
+              disabled={!canEdit}
+              onClick={onCreateLibrary}
+            >
+              <Plus size={14} />
+            </button>
           </div>
-          <label className="search-field sidebar-search">
-            <Search size={15} />
-            <input
-              aria-label="搜索知识库"
-              placeholder="搜索知识库"
-              value={librarySearch}
-              onChange={(event) => onLibrarySearchChange(event.target.value)}
-            />
-          </label>
-          <nav className="library-list" aria-label="知识库">
-            {filteredLibraries.map((library) => (
+          <SearchInput
+            label="搜索知识库"
+            placeholder="搜索知识库"
+            value={librarySearch}
+            onChange={(event) => onLibrarySearchChange(event.target.value)}
+            onClear={() => onLibrarySearchChange("")}
+            className="panel-search"
+          />
+          <nav className="panel-list" aria-label="最近知识库">
+            {visibleLibraries.map((library) => (
               <button
                 key={library.id}
-                className={`library-item ${selected?.id === library.id ? "selected" : ""}`}
-                aria-current={selected?.id === library.id ? "page" : undefined}
+                className={`panel-item ${library.id === selected?.id ? "selected" : ""}`}
+                aria-current={library.id === selected?.id ? "page" : undefined}
                 onClick={() => onOpenLibrary(library.id)}
               >
-                <BookOpen size={17} />
+                <BookOpen size={16} />
                 <span>{library.name}</span>
-                <small>{library.document_count}</small>
               </button>
             ))}
-            {libraryLoading && <p className="sidebar-empty">正在加载…</p>}
-            {!libraryLoading && !filteredLibraries.length && (
-              <p className="sidebar-empty">
-                {librarySearch ? "没有匹配的知识库" : "暂无知识库"}
+            {libraryLoading && <p className="panel-empty">正在加载…</p>}
+            {!libraryLoading && !visibleLibraries.length && (
+              <p className="panel-empty">
+                {librarySearch ? "没有匹配的知识库" : "没有其他知识库"}
               </p>
             )}
           </nav>
-          <button
-            className="create-library"
-            disabled={!canEdit}
-            onClick={onCreateLibrary}
-          >
-            <Plus size={16} />
-            新建知识库
-          </button>
-        </>
+        </section>
       )}
-    </>
+    </div>
   );
 }
+
+/**
+ * 知识库目录页的上下文面板：分类入口 + 标签多选筛选。
+ *
+ * 分类字段尚未进入后端，本轮用固定入口占位；标签从已加载的知识库聚合去重并计数，
+ * 点击只更新筛选条件，不触发导航。条目使用原生 button，键盘 Enter/Space 与触控
+ * 目标由按钮本身提供，选中态通过 aria-current / aria-pressed 暴露。
+ */

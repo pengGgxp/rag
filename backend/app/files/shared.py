@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
+from app.files.browse_timing import timed_objects, timing_count, timing_stage
 from app.identity.auth import now
 from app.models import ChatAttachment, CloudComputerSession, WorkspaceDirectory, WorkspaceFile, WorkspaceFileVersion
 
@@ -178,21 +179,24 @@ def refresh_index(db, access, q="", offset=0, limit=100, source="", *, commit=Tr
 
 
 def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix="", filename=None):
-    """Discover files created by shell commands from object metadata, never read bodies."""
-    storage = backend(db)
+    """通过对象元数据发现外部创建的文件，不读取文件正文。"""
+    with timing_stage("storage_setup"):
+        storage = backend(db)
     if storage is None:
         return None, False
     from app.files.workspace import valid_path, read_file
     from app.operations.audit_log import record_audit
     from app.files.quotas import lock_workspace
     root = prefix(access.user_id)
-    lock_workspace(db, access.user_id)
-    known_keys = dict(db.execute(select(WorkspaceFileVersion.storage_key, WorkspaceFile.path)
-        .join(WorkspaceFile, WorkspaceFile.id == WorkspaceFileVersion.file_id)
-        .where(WorkspaceFile.owner_user_id == access.user_id, WorkspaceFile.deleted_at.is_(None),
-            WorkspaceFile.current_version == WorkspaceFileVersion.version)).all())
-    directories = {} if filename else {row.path: row for row in db.scalars(select(WorkspaceDirectory).where(
-        WorkspaceDirectory.owner_user_id == access.user_id))}
+    with timing_stage("db_lock"):
+        lock_workspace(db, access.user_id)
+    with timing_stage("db_read"):
+        known_keys = dict(db.execute(select(WorkspaceFileVersion.storage_key, WorkspaceFile.path)
+            .join(WorkspaceFile, WorkspaceFile.id == WorkspaceFileVersion.file_id)
+            .where(WorkspaceFile.owner_user_id == access.user_id, WorkspaceFile.deleted_at.is_(None),
+                WorkspaceFile.current_version == WorkspaceFileVersion.version)).all())
+        directories = {} if filename else {row.path: row for row in db.scalars(select(WorkspaceDirectory).where(
+            WorkspaceDirectory.owner_user_id == access.user_id))}
     marker_paths = {stored_marker_key(row): path for path, row in directories.items()}
     objects, marked_directories = {}, {}
     scan_prefix = root + path_prefix
@@ -201,7 +205,7 @@ def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix=
         or any(key.startswith(root) and not key.startswith(root + path + "/") for key, path in marker_paths.items())
     ):
         scan_prefix = root
-    for item in storage.iter_objects(scan_prefix):
+    for item in timed_objects(storage.iter_objects(scan_prefix)):
         key = item["Key"]
         if not key.startswith(root):
             raise HTTPException(502, "资源目录返回了无效文件")
@@ -230,13 +234,23 @@ def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix=
         if (path.startswith(path_prefix) and path not in marked_directories
                 and stored_marker_key(row) == directory_marker_key(access.user_id, path)):
             db.delete(row)
+    # 持锁后按账号一次性预取文件行与 v1、当前版本，循环内只查字典，避免逐文件 SELECT。
+    timing_count("matched_files", len(objects))
+    timing_count("directory_markers", len(marked_directories))
+    with timing_stage("db_read"):
+        files_by_path = {row.path: row for row in db.scalars(select(WorkspaceFile).where(
+            WorkspaceFile.owner_user_id == access.user_id).execution_options(populate_existing=True))}
+        versions = {(version.file_id, version.version): version for version in db.scalars(
+            select(WorkspaceFileVersion).join(WorkspaceFile, WorkspaceFile.id == WorkspaceFileVersion.file_id).where(
+                WorkspaceFile.owner_user_id == access.user_id,
+                or_(WorkspaceFileVersion.version == 1, WorkspaceFileVersion.version == WorkspaceFile.current_version),
+            ).execution_options(populate_existing=True))}
     present = set()
     for path, item in sorted(objects.items()):
-        row = db.scalar(select(WorkspaceFile).where(WorkspaceFile.owner_user_id == access.user_id,
-            WorkspaceFile.path == path).execution_options(populate_existing=True))
+        row = files_by_path.get(path)
         if row and not row.deleted_at:
-            current_key = db.scalar(select(WorkspaceFileVersion.storage_key).where(
-                WorkspaceFileVersion.file_id == row.id, WorkspaceFileVersion.version == row.current_version))
+            current = versions.get((row.id, row.current_version))
+            current_key = current.storage_key if current else None
             if current_key and current_key != item["Key"]:
                 # A different object at the mounted path cannot replace a migrated file.
                 continue
@@ -248,10 +262,13 @@ def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix=
                 size_bytes=size, content_hash="", current_version=1, created_by=access.user_id,
                 updated_by=access.user_id, source="model_output", expires_at=datetime(9999, 12, 31, tzinfo=timezone.utc))
             db.add(row)
-            db.flush()
-            db.add(WorkspaceFileVersion(file_id=row.id, account_id=access.user_id, version=1,
+            with timing_stage("db_flush"):
+                db.flush()
+            first_version = WorkspaceFileVersion(file_id=row.id, account_id=access.user_id, version=1,
                 object_key=item["Key"], content_type=row.content_type,
-                size_bytes=size, content_hash="", created_by=access.user_id))
+                size_bytes=size, content_hash="", created_by=access.user_id)
+            db.add(first_version)
+            versions[(row.id, 1)] = first_version
             record_audit(db, owner_user_id=access.user_id, actor_user_id=access.user_id,
                 action="resource.created", resource_type="resource", resource_id=row.id,
                 metadata={"source": "cloud_computer"})
@@ -266,16 +283,18 @@ def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix=
                 size_bytes=size, content_hash="", current_version=1, created_by=access.user_id,
                 updated_by=access.user_id, source="model_output", expires_at=datetime(9999, 12, 31, tzinfo=timezone.utc))
             db.add(row)
-            db.flush()
-            db.add(WorkspaceFileVersion(file_id=row.id, account_id=access.user_id, version=1,
+            with timing_stage("db_flush"):
+                db.flush()
+            first_version = WorkspaceFileVersion(file_id=row.id, account_id=access.user_id, version=1,
                 object_key=item["Key"], content_type=row.content_type,
-                size_bytes=size, content_hash="", created_by=access.user_id))
+                size_bytes=size, content_hash="", created_by=access.user_id)
+            db.add(first_version)
+            versions[(row.id, 1)] = first_version
         elif row.size_bytes != size:
             row.size_bytes = size
             row.content_hash = ""
             row.updated_by = access.user_id
-            current = db.scalar(select(WorkspaceFileVersion).where(WorkspaceFileVersion.file_id == row.id,
-                WorkspaceFileVersion.version == 1).execution_options(populate_existing=True))
+            current = versions.get((row.id, 1))
             if current:
                 current.storage_key, current.size_bytes = item["Key"], size
                 current.content_type, current.content_hash = row.content_type, ""
@@ -283,22 +302,25 @@ def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix=
         if etag and row.live_etag != etag:
             row.live_etag, row.content_hash = etag, ""
             row.updated_at, row.updated_by = now(), access.user_id
-            current = db.scalar(select(WorkspaceFileVersion).where(WorkspaceFileVersion.file_id == row.id,
-                WorkspaceFileVersion.version == 1).execution_options(populate_existing=True))
+            current = versions.get((row.id, 1))
             if current:
                 current.storage_key, current.content_hash = item["Key"], ""
                 current.size_bytes, current.content_type = size, row.content_type
         if q.lower() in path.lower() and (not source or row.source == source):
             rows.append(row)
-    missing_query = select(WorkspaceFile).where(WorkspaceFile.owner_user_id == access.user_id,
+    # 一次外连接取回候选行及其当前版本对象键，替代逐行 SELECT。
+    missing_query = select(WorkspaceFile, WorkspaceFileVersion.storage_key).select_from(WorkspaceFile).outerjoin(
+        WorkspaceFileVersion, (WorkspaceFileVersion.file_id == WorkspaceFile.id)
+        & (WorkspaceFileVersion.version == WorkspaceFile.current_version)).where(
+        WorkspaceFile.owner_user_id == access.user_id,
         WorkspaceFile.deleted_at.is_(None), WorkspaceFile.path.startswith(path_prefix, autoescape=True))
     if filename:
         lower_path = func.lower(WorkspaceFile.path)
         missing_query = missing_query.where((lower_path == filename.lower()) |
             lower_path.endswith("/" + filename.lower(), autoescape=True))
-    for row in db.scalars(missing_query):
-        key = db.scalar(select(WorkspaceFileVersion.storage_key).where(
-            WorkspaceFileVersion.file_id == row.id, WorkspaceFileVersion.version == row.current_version))
+    with timing_stage("db_read"):
+        candidates = db.execute(missing_query).all()
+    for row, key in candidates:
         if row.path in present:
             continue
         if key and key != object_key(access.user_id, row.path):
@@ -309,13 +331,16 @@ def _refresh_index(db, access, q, offset, limit, source, *, commit, path_prefix=
         for attachment in db.scalars(select(ChatAttachment).where(ChatAttachment.resource_file_id == row.id)):
             attachment.deleted_at = row.deleted_at
             attachment.object_deleted_at = row.deleted_at
-    if commit:
-        db.commit()
-    else:
+    # 提交前 flush 并先完成序列化，避免 commit 使对象过期后逐项 SELECT。
+    with timing_stage("db_flush"):
         db.flush()
     rows.sort(key=lambda row: row.path)
     end = None if limit is None else offset + limit
-    return [read_file(row) for row in rows[offset:end]], end is not None and len(rows) > end
+    page = [read_file(row) for row in rows[offset:end]]
+    if commit:
+        with timing_stage("db_commit"):
+            db.commit()
+    return page, end is not None and len(rows) > end
 
 
 def remove_live(db, resource):

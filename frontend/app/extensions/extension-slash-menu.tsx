@@ -1,6 +1,7 @@
 "use client";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Check, FileText, Loader2, Minimize2, Plug, RefreshCw } from "lucide-react";
+import { SelectionHighlight, SelectionHighlightItem, SelectionMenuMotion } from "../../components/ui/selection-list";
 import { useExtensionCatalog, grantWorkbench } from "./extension-catalog";
 import type { ExtensionSelection } from "./extension-data";
 import "./extensions.css";
@@ -93,22 +94,29 @@ export const ExtensionSlashMenu = forwardRef<SlashMenuHandle, {
     if (open) menu.current?.querySelector<HTMLElement>(`#extension-slash-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, open]);
   if (!open) return null;
-  return <div className="extension-slash-menu" ref={menu}>
+  return <SelectionMenuMotion className="extension-slash-menu" origin="bottom left" menuRef={menu}>
     <div className="extension-slash-heading"><span>命令与扩展</span><kbd>/</kbd>{saving && <Loader2 size={15} className="spin" aria-label="正在选择" />}</div>
     {!supportsTools && <p role="status">当前模型无法使用扩展，请先更换模型。</p>}
     {supportsTools && catalog.loading && <p role="status">正在加载扩展…</p>}
     {supportsTools && catalog.error && <div role="alert"><p>{catalog.error}</p><button className="text-button" type="button" onClick={catalog.retry}><RefreshCw size={14} />重试</button></div>}
+    <SelectionHighlight hover={false} value={options.length ? `extension-slash-${activeIndex}` : null}>
       <div id="composer-extension-options" role="listbox" aria-label="命令与扩展" className="extension-slash-options">
-        {options.map((item, i) => <button key={`${item.kind}:${item.id}`} id={`extension-slash-${i}`} type="button"
-          role="option" aria-selected={i === activeIndex} tabIndex={-1} disabled={saving || (item.kind === "command" && compactDisabled)}
-          onMouseDown={event => event.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => void choose(item)}>
-          {item.kind === "command" ? <Minimize2 size={17} /> : item.kind === "mcp" ? <Plug size={17} /> : <FileText size={17} />}
-          <span className="extension-slash-copy"><strong>{item.name}</strong><small>{item.description}</small></span>
-          <span className="extension-slash-source">{item.kind === "command" ? "命令" : item.kind === "application" ? "应用" : item.kind === "platform" ? "平台 Skill" : item.kind === "skill" ? "我的 Skill" : "MCP"}</span>
-          {item.kind === "mcp" && effective.mcp_server_ids.includes(item.id) && <Check size={15} aria-label="已选择" />}
-        </button>)}
+        {options.map((item, i) => {
+          const unavailable = saving || (item.kind === "command" && compactDisabled);
+          return <SelectionHighlightItem key={`${item.kind}:${item.id}`} value={`extension-slash-${i}`} disabled={unavailable}>
+            <button id={`extension-slash-${i}`} type="button"
+              role="option" aria-selected={i === activeIndex} tabIndex={-1} disabled={unavailable}
+              onMouseDown={event => event.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => void choose(item)}>
+              {item.kind === "command" ? <Minimize2 size={17} /> : item.kind === "mcp" ? <Plug size={17} /> : <FileText size={17} />}
+              <span className="extension-slash-copy"><strong title={item.name}>{item.name}</strong><small title={item.description}>{item.description}</small></span>
+              <span className="extension-slash-source">{item.kind === "command" ? "命令" : item.kind === "application" ? "应用" : item.kind === "platform" ? "平台 Skill" : item.kind === "skill" ? "我的 Skill" : "MCP"}</span>
+              {item.kind === "mcp" && effective.mcp_server_ids.includes(item.id) && <Check size={15} aria-label="已选择" />}
+            </button>
+          </SelectionHighlightItem>;
+        })}
         {!options.length && <p role="status">{query ? "没有匹配项" : "暂无可用命令或扩展"}</p>}
       </div>
+    </SelectionHighlight>
     {error && <p role="alert">{error}</p>}
-  </div>;
+  </SelectionMenuMotion>;
 });

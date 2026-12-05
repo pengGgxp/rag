@@ -72,10 +72,20 @@ export function SiteAnnouncementBanner() {
   </aside>;
 }
 
-export function SiteAnnouncementEntry({ onOpen }: { onOpen: () => void }) {
+/**
+ * 站点公告入口。
+ *
+ * 两种形态共用同一个公告弹窗与打开逻辑：面板底部用带文字的整行入口，
+ * 只有图标导轨的页面用 compact 图标按钮（44×44 触控目标 + Tooltip）。
+ */
+export function SiteAnnouncementEntry({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
   const state = useContext(AnnouncementContext);
   if (!state.announcement) return null;
-  return <button type="button" className="navigation-item site-announcement-entry" onClick={() => { state.open(); onOpen(); }}>
-    <Megaphone size={18} />站点公告
+  const button = <button type="button" data-site-announcement
+    className={`navigation-item site-announcement-entry${compact ? " workspace-rail-action" : ""}`}
+    aria-label={compact ? "站点公告" : undefined}
+    onClick={() => { state.open(); onOpen(); }}>
+    <Megaphone size={18} />{!compact && "站点公告"}
   </button>;
+  return compact ? <Tooltip content="站点公告" side="right">{button}</Tooltip> : button;
 }

@@ -5,6 +5,8 @@ export type KnowledgeBase = {
   tags: string[];
   status: string;
   document_count: number;
+  /** 最近一次检索时间；从未检索时为 null。 */
+  last_retrieval_at?: string | null;
 };
 
 export type IngestionRetryProgress = { number: number; maximum: number };
@@ -51,6 +53,7 @@ export type SourceDocument = {
   content_type: string;
   size_bytes: number;
   created_at: string;
+  updated_at?: string;
   parser_name?: string | null;
   error_detail?: string | null;
   failure?: DocumentFailure | null;
@@ -81,3 +84,13 @@ export type Preview = {
 
 export type WorkspaceScreen = "catalog" | "knowledge" | "chat" | "extensions" | "files" | "billing";
 export type KnowledgeView = "documents" | "retrieval" | "settings";
+
+export function viewFromParams(value: string | null | undefined): KnowledgeView {
+  return value === "retrieval" || value === "settings" ? value : "documents";
+}
+
+export function workspaceScreen(params: { has(name: string): boolean; get(name: string): string | null }): WorkspaceScreen {
+  if (params.get("chat") === "1") return "chat";
+  if (params.has("library")) return params.get("library") ? "knowledge" : "catalog";
+  return params.has("catalog") ? "catalog" : "chat";
+}
