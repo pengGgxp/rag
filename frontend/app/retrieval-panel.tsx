@@ -60,12 +60,13 @@ type SourcePreview = {
   text: string;
   detail: string;
 };
-const MODES: Record<string, string> = {
+export const RETRIEVAL_MODES: Record<string, string> = {
   hybrid: "混合检索",
   lexical: "关键词检索",
   lexical_fallback: "关键词回退",
   no_evidence: "无足够证据",
 };
+const MODES = RETRIEVAL_MODES;
 
 function RankMetrics({ result }: { result: TraceResult }) {
   return (
@@ -152,9 +153,15 @@ function TraceSummary({ trace }: { trace: QueryTrace }) {
 export function TraceInspector({
   traceId,
   knowledgeBaseId,
+  knowledgeBaseName,
+  userFacing = false,
+  onSelectChunk,
 }: {
   traceId: string;
   knowledgeBaseId: string;
+  knowledgeBaseName?: string;
+  userFacing?: boolean;
+  onSelectChunk?: (chunkId: string) => void;
 }) {
   const [trace, setTrace] = useState<QueryTrace | null>(null);
   const [error, setError] = useState("");
@@ -179,7 +186,7 @@ export function TraceInspector({
     return () => controller.abort();
   }, [traceId, knowledgeBaseId, attempt]);
   return (
-    <div className="trace-inspector">
+    <div className={`trace-inspector${userFacing ? " trace-inspector-user" : ""}`}>
       {error ? (
         <div className="retrieval-error" role="alert">
           {error}
@@ -195,6 +202,63 @@ export function TraceInspector({
           <Loader2 size={17} className="spin" />
           正在加载检索记录…
         </div>
+      ) : userFacing ? (
+        <>
+          <div className="trace-user-query-card">
+            <span className="trace-user-query-label">检索词</span>
+            <p className="trace-query">{trace.query}</p>
+            <div className="trace-user-meta">
+              {knowledgeBaseName && <span>{knowledgeBaseName}</span>}
+              <span>{MODES[trace.retrieval_mode] ?? trace.retrieval_mode}</span>
+              <span>召回 {trace.result_count} 条</span>
+            </div>
+          </div>
+          {trace.retrieval_mode === "lexical_fallback" && (
+            <p className="retrieval-warning">
+              <CircleAlert size={15} />
+              向量服务暂不可用，本次仅返回关键词检索结果。
+            </p>
+          )}
+          <h3 className="trace-results-heading">
+            召回结果<span>{trace.result_count}</span>
+          </h3>
+          {trace.results.length ? (
+            <div className="trace-user-results">
+              {trace.results.map((result) => {
+                const channels = [
+                  result.vector_rank != null ? `语义匹配 #${result.vector_rank}` : "",
+                  result.lexical_rank != null ? `关键词 #${result.lexical_rank}` : "",
+                ].filter(Boolean);
+                const interactive = !!onSelectChunk;
+                return interactive ? (
+                  <button
+                    type="button"
+                    className="trace-user-result trace-user-result-button"
+                    key={result.chunk_id}
+                    onClick={() => onSelectChunk(result.chunk_id)}
+                  >
+                    <span className="retrieval-rank">{result.rank}</span>
+                    <span className="trace-user-result-copy">
+                      <strong title={result.filename}>{result.filename}</strong>
+                      <small>{channels.length ? channels.join(" · ") : "相关片段"}</small>
+                    </span>
+                    <ChevronRight size={14} className="chat-inspector-item-arrow" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <div className="trace-user-result" key={result.chunk_id}>
+                    <span className="retrieval-rank">{result.rank}</span>
+                    <span className="trace-user-result-copy">
+                      <strong title={result.filename}>{result.filename}</strong>
+                      <small>{channels.length ? channels.join(" · ") : "相关片段"}</small>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="retrieval-muted">本次检索没有召回片段</p>
+          )}
+        </>
       ) : (
         <>
           <p className="trace-query">{trace.query}</p>

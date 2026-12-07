@@ -64,6 +64,7 @@ class KnowledgeBaseRead(BaseModel):
     status: KnowledgeBaseStatus
     created_at: datetime
     document_count: int = 0
+    last_retrieval_at: datetime | None = None
 
 
 class IngestionRetryProgress(BaseModel):
@@ -114,6 +115,7 @@ class DocumentRead(BaseModel):
     failure: DocumentFailureRead | None = None
     parser_name: str | None = None
     created_at: datetime
+    updated_at: datetime
     job: JobRead | None = None
 
 

@@ -8,6 +8,13 @@ import { WorkspaceHeader, WorkspaceSkeleton } from "../../../workspace-header";
 import { useAdminChanges } from "../../../admin/admin-changes";
 import { Pagination } from "../../../admin/admin-ui";
 import { json, useExtensionResource, type MCPConnection } from "../../extension-data";
+import { mcpDetailHref, normalizeMcpReturnTo } from "../../../../features/extensions/mcp-detail/navigation";
+
+const operationLabel = {
+  testing: "正在测试连接…",
+  saving: "正在保存…",
+  deleting: "正在删除…",
+} as const;
 
 type Form = { name: string; url: string; transport: "streamable_http" | "sse"; enabled: boolean; allowed_tools: string[] };
 const empty: Form = { name: "", url: "", transport: "streamable_http", enabled: false, allowed_tools: [] };
@@ -16,6 +23,7 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
   const { id } = use(params);
   const router = useRouter();
   const paramsQuery = useSearchParams();
+  const returnTo = normalizeMcpReturnTo(paramsQuery.get("returnTo"));
   const resource = useExtensionResource<MCPConnection>(id === "new" ? null : `/agent/mcp/${id}`);
   const [connection, setConnection] = useState<MCPConnection | null>(null);
   const [form, setForm] = useState<Form>(empty);
@@ -24,7 +32,8 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
   const [token, setToken] = useState("");
   const [headers, setHeaders] = useState([{ name: "", value: "" }]);
   const [ack, setAck] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<keyof typeof operationLabel | null>(null);
+  const busy = operation !== null;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -56,7 +65,7 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
       ...(authentication === undefined ? {} : { headers: authentication }), ...(connection ? { version: connection.version } : {}) };
   }
   async function save(discover = false) {
-    setBusy(true); setError(""); setNotice("");
+    setOperation(discover ? "testing" : "saving"); setError(""); setNotice("");
     let savedId = connection?.id;
     try {
       let row = connection;
@@ -69,12 +78,12 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
         accept(synced); setNotice(synced.tools.length ? "连接成功，请选择允许使用的工具" : "连接成功，服务尚未提供工具");
       } else setNotice("已保存");
       setConflict(false);
-      if (id === "new") router.replace(`/extensions/mcp/${row.id}`);
+      if (id === "new") router.replace(mcpDetailHref(row.id, returnTo));
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");
       setConflict(e instanceof ApiError && e.status === 409);
-      if (id === "new" && savedId) router.replace(`/extensions/mcp/${savedId}?discovery=failed`);
-    } finally { setBusy(false); }
+      if (id === "new" && savedId) router.replace(mcpDetailHref(savedId, returnTo, true));
+    } finally { setOperation(null); }
   }
   const tools = !changedConnection ? connection?.tools ?? [] : [];
   const filteredTools = tools.filter(tool => `${tool.name} ${tool.description ?? ""}`.toLocaleLowerCase().includes(toolQuery.trim().toLocaleLowerCase()));
@@ -83,7 +92,8 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
   const visibleTools = filteredTools.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   return <>
     <WorkspaceHeader title={id === "new" ? "添加 MCP" : saved.name || "编辑 MCP"} />
-    <div className="workspace-body extension-page"><Link href="/extensions?tab=mcp" className="extension-back"><ArrowLeft size={16} />MCP</Link>
+    <div className="workspace-body extension-page"><Link href={returnTo} className="extension-back"><ArrowLeft size={16} aria-hidden="true" />返回 MCP 列表</Link>
+      <span className="sr-only" role="status">{operation ? operationLabel[operation] : ""}</span>
       {resource.loading && id !== "new" ? <WorkspaceSkeleton /> : resource.error ? <div role="alert" className="extension-error">{resource.error}<button className="secondary" onClick={() => void resource.reload()}>重试</button></div> :
       <form className="extension-form" onSubmit={e => { e.preventDefault(); void save(); }}>
         <fieldset className="extension-fields" disabled={busy}>
@@ -107,7 +117,10 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
         <details><summary>高级设置</summary><label>传输协议<select value={form.transport} onChange={e => { setForm({ ...form, transport: e.target.value as Form["transport"] }); setAck(false); }}>
           <option value="streamable_http">Streamable HTTP</option><option value="sse">SSE</option></select></label></details>
         <section className="extension-section">
-          <div className="extension-actions"><h2>工具授权</h2><button className="secondary" type="button" disabled={busy || conflict || !form.name.trim() || !form.url.trim()} onClick={() => void save(true)}>{busy ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}测试并获取工具</button></div>
+          <div className="extension-actions"><h2>工具授权</h2><button className="secondary" type="button" disabled={busy || conflict || !form.name.trim() || !form.url.trim()} onClick={() => void save(true)}>
+            {operation === "testing" ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+            {operation === "testing" ? operationLabel.testing : "测试并获取工具"}
+          </button></div>
           {changedConnection && connection && <p className="extension-warning">连接已更改，测试后请重新选择工具。</p>}
           {!!tools.length && <div className="extension-tool-search">
             <label>搜索工具<input type="search" value={toolQuery} onChange={e => { setToolQuery(e.target.value); setToolPage(1); }} /></label>
@@ -129,12 +142,17 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
         <label className="extension-check"><input type="checkbox" checked={form.enabled} disabled={!tools.length} onChange={e => setForm({ ...form, enabled: e.target.checked })} />启用</label>
         {(error || paramsQuery.get("discovery") === "failed" && !connection?.last_checked_at) && <p role="alert" className="extension-error">{error || "连接草稿已保存，获取工具失败。请检查服务地址和认证后重新测试。"}</p>}{notice && <p role="status">{notice}</p>}
         {conflict && <div className="admin-inline-confirm"><span>输入已保留，重新加载会放弃修改。</span><button className="danger" type="button" onClick={() => { void resource.reload(); setConflict(false); }}>放弃并重新加载</button></div>}
-        <div className="extension-actions"><button type="submit" className="primary" disabled={busy || conflict}>{busy ? <Loader2 size={16} className="spin" /> : <Save size={16} />}保存{tools.length ? "" : "草稿"}</button>{dirty && <span className="muted">未保存</span>}</div>
+        <div className="extension-actions"><button type="submit" className="primary" disabled={busy || conflict}>
+          {operation === "saving" ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+          {operation === "saving" ? operationLabel.saving : tools.length ? "保存" : "保存草稿"}
+        </button>{dirty && <span className="muted">未保存</span>}</div>
         {connection && <div className="extension-section">{deleting ? <div className="admin-inline-confirm"><span>删除此连接？已有回答不受影响。</span>
           <button type="button" className="secondary" onClick={() => setDeleting(false)}>保留</button>
-          <button type="button" className="danger" disabled={busy} onClick={async () => { setBusy(true); try {
-            await request(`/agent/mcp/${connection.id}`, json({ version: connection.version }, "DELETE")); router.push("/extensions?tab=mcp");
-          } catch (e) { setError(e instanceof Error ? e.message : "删除失败"); } finally { setBusy(false); } }}>确认删除</button>
+          <button type="button" className="danger" disabled={busy} onClick={async () => { setOperation("deleting"); try {
+            await request(`/agent/mcp/${connection.id}`, json({ version: connection.version }, "DELETE")); router.push(returnTo);
+          } catch (e) { setError(e instanceof Error ? e.message : "删除失败"); } finally { setOperation(null); } }}>
+            {operation === "deleting" ? operationLabel.deleting : "确认删除"}
+          </button>
         </div> : <button type="button" className="danger" onClick={() => setDeleting(true)}><Trash2 size={16} />删除连接</button>}</div>}
         </fieldset>
       </form>}

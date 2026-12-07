@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.operations.audit_log import record_audit
 from ..identity.auth import Access
-from ..models import Document, DocumentStatus, KnowledgeBase, KnowledgeBaseStatus
+from ..models import Document, DocumentStatus, KnowledgeBase, KnowledgeBaseStatus, QueryTrace
 from .schemas import KnowledgeBaseCreate, KnowledgeBaseRead, KnowledgeBaseUpdate
 
 
@@ -114,8 +114,27 @@ def restore_knowledge_base(
 
 
 def list_knowledge_bases(db: Session, access: Access):
+    """列出可见知识库，附带有效文档数与最近检索时间。
+
+    最近检索时间取 ``query_traces`` 中该知识库最新一条记录的 ``created_at``；
+    检索测试与知识检索都会写入该表，因此它反映真实发生过的检索，从未检索时为 None。
+
+    Args:
+        db: 数据库会话。
+        access: 当前请求的访问上下文，用于限定可见知识库。
+
+    Returns:
+        KnowledgeBaseRead 列表，按创建时间倒序。
+    """
     rows = db.execute(
-        select(KnowledgeBase, func.count(Document.id))
+        select(
+            KnowledgeBase,
+            func.count(Document.id),
+            select(func.max(QueryTrace.created_at))
+            .where(QueryTrace.knowledge_base_id == KnowledgeBase.id)
+            .correlate(KnowledgeBase)
+            .scalar_subquery(),
+        )
         .outerjoin(
             Document,
             (Document.knowledge_base_id == KnowledgeBase.id)
@@ -127,6 +146,8 @@ def list_knowledge_bases(db: Session, access: Access):
         .order_by(KnowledgeBase.created_at.desc())
     ).all()
     return [
-        KnowledgeBaseRead.model_validate(kb).model_copy(update={"document_count": count})
-        for kb, count in rows
+        KnowledgeBaseRead.model_validate(kb).model_copy(
+            update={"document_count": count, "last_retrieval_at": last_retrieval}
+        )
+        for kb, count, last_retrieval in rows
     ]

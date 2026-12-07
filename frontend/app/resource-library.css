@@ -12,11 +12,7 @@
 .workspace-breadcrumbs button:hover { background: var(--surface-muted); color: var(--ink); }
 .workspace-address > input { width: 100%; min-width: 0; height: 100%; min-height: 0; padding: 0 14px; border: 0; border-radius: inherit; color: var(--ink); background: transparent; font: inherit; font-size: 13px; box-shadow: none; }
 .workspace-address > input:focus { outline: none; box-shadow: none; }
-.resource-search { display: flex; align-items: center; gap: 9px; flex: 0 1 260px; min-width: 140px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: var(--form-radius); padding: 0 12px; height: 40px; }
-.resource-search > svg { flex-shrink: 0; }
-.resource-search input { width: 100%; min-width: 0; border: 0; background: transparent; outline: none; box-shadow: none; padding: 0; font-size: 13px; color: var(--ink); }
-.resource-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.resource-search .icon-button { width: 28px; height: 32px; flex-shrink: 0; display: grid; place-items: center; margin-right: -6px; }
+.resource-search { flex: 0 1 260px; min-width: 140px; }
 .resource-browser-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 0 0 14px; border-bottom: 1px solid var(--line); }
 .workspace-file-commands, .resource-toolbar-tail { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .resource-toolbar-tail { margin-left: auto; }
@@ -81,8 +77,24 @@
 .resource-browser-empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 300px; color: var(--muted); gap: 14px; text-align: center; padding: 20px; }
 .resource-browser-empty h2 { color: var(--ink); font-size: 16px; font-weight: 500; margin: 0; }
 .resource-browser-empty p { font-size: 13px; margin: 0; }
-.resource-skeleton { height: 230px; border-radius: 8px; background: var(--surface-muted); }
-.resource-skeleton-row { height: 64px; margin-bottom: 1px; }
+/* 资源骨架直接复用真实卡片/行容器，只替换内容，并保持呼吸节奏一致。 */
+.resource-card-skeleton { pointer-events: none; }
+.resource-skeleton-name { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.resource-skeleton-name .skeleton-text-line { height: 1.65em; }
+/* 列表行的名称列需要占满剩余宽度，否则百分比宽度的骨架拿不到可用的基准宽度。 */
+.resource-row .resource-item-copy { flex: 1; min-width: 0; }
+.resource-skeleton-meta { display: flex; align-items: center; min-height: 1.6em; }
+.resource-skeleton-meta-line { width: 46%; height: 9px; }
+.resource-skeleton-date { width: 52px; height: 9px; }
+.resource-skeleton-action { width: 32px; height: 32px; border-radius: 5px; }
+/* 列表骨架行沿用 --workspace-file-columns，行高与真实 64px 行一致。 */
+.resource-skeleton-row { height: 64px; }
+.resource-skeleton-name-line { width: 64%; height: 12px; }
+.resource-skeleton-cell { height: 10px; }
+.resource-skeleton-type { width: 55%; }
+.resource-skeleton-path { width: 72%; }
+.resource-skeleton-size { width: 45%; }
+.resource-skeleton-date-cell { width: 60%; }
 .resource-browser-pagination { display: flex; justify-content: center; align-items: center; gap: 20px; padding-top: 24px; font-size: 13px; color: var(--muted); }
 .resource-inline-input { width: min(100%, 320px); min-height: 34px; padding: 5px 8px; border: 1px solid var(--focus-ring); border-radius: 4px; color: var(--ink); background: var(--surface); font: inherit; }
 .resource-inline-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -97,7 +109,7 @@
 .workspace-editor-path { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .workspace-editor textarea { width: 100%; min-height: min(60vh, 620px); resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
-.resource-picker-v2 { padding: 8px 4px; }
+.resource-picker-v2 { padding: 12px 16px 16px; }
 .resource-picker-v2 .resource-browser-toolbar { flex-wrap: wrap; padding-bottom: 12px; }
 .resource-picker-v2 .resource-search { flex: 1; max-width: none; }
 .resource-picker-v2 .resource-browser-results { max-height: min(55dvh, 520px); overflow-y: auto; padding-right: 6px; }
@@ -127,19 +139,26 @@
 }
 @media (max-width: 700px) {
   .resource-library { padding: 4px 0 24px; }
-  .workspace-address, .resource-search { height: 44px; }
+  /* 选择弹窗在手机上保留独立内边距，内容不贴屏幕边缘。 */
+  .resource-picker-v2 { padding: 12px 16px 20px; }
+  .workspace-address { height: 44px; }
   .workspace-address-bar > .icon-button, .resource-browser-toolbar .icon-button, .resource-item-actions .icon-button, .resource-view-switch button { width: 44px; height: 44px; flex-basis: 44px; }
   .workspace-breadcrumbs button, .workspace-command, .workspace-file-commands > .primary, .resource-browser-toolbar select { min-height: 44px; }
   .workspace-file-commands { gap: 2px; width: 100%; }
   .workspace-file-commands .workspace-command, .workspace-file-commands > .primary { padding: 0 10px; }
   .workspace-command-divider { margin: 0 3px; }
-  .resource-search .icon-button { width: 44px; height: 44px; margin-right: -12px; }
   .workspace-context-menu { width: min(260px, calc(100vw - 24px)); }
   .workspace-context-menu button { min-height: 44px; }
   .modal:has(.workspace-editor) .icon-button { width: 44px; height: 44px; }
   .modal:has(.workspace-editor) .modal-footer button { min-width: 44px; min-height: 44px; }
   .workspace-file-status { gap: 10px; }
   .workspace-list-heading, .workspace-explorer .resource-row { grid-template-columns: minmax(0, 1fr) 56px 44px; }
+}
+@media (max-width: 700px) {
+  /* 两列网格下卡片更宽，真实名称通常单行；骨架隐藏第二行并补足底部触控栏高度，
+     让加载态与真实卡片保持同样的高度，而不是为了容纳两行文字把卡片撑高。 */
+  .resource-card-skeleton .resource-skeleton-name .skeleton-text-line:last-child { display: none; }
+  .resource-card-skeleton .resource-skeleton-action { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .resource-card { transition: none; } }
 .workspace-new-options { display: grid; gap: 4px; }
@@ -149,3 +168,6 @@
 .workspace-conflict-list li { display: grid; gap: 8px; margin-block: 12px; }
 .workspace-conflict-list select { min-height: 44px; max-width: 100%; }
 .workspace-editor-path { overflow-wrap: anywhere; }
+
+/* 选择弹窗的行是可点击选择项，用指针光标与按压反馈表达可操作。 */
+.resource-picker-v2 .resource-row { cursor: pointer; }

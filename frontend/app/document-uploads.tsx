@@ -161,6 +161,7 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
   const files = useRef(new Map<string, File>());
   const running = useRef(new Map<string, AbortController>());
   const [dialog, setDialog] = useState<{ destination?: Destination } | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [selected, setSelected] = useState<ImportFile[]>([]);
   const [issues, setIssues] = useState<ImportIssue[]>([]);
   const enqueueing = useRef(false);
@@ -562,7 +563,13 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
     } finally { if (selection.current === controller) setPreparing(false); }
   }
   function closeDialog() {
-    selection.current?.abort(); setPreparing(false); setDialog(null); setSelected([]); setIssues([]);
+    selection.current?.abort();
+    // Motion 保留退场时的内容；关闭后释放尚未提交的文件。
+    setDialogOpen(false);
+    setPreparing(false);
+    setSelected([]);
+    setIssues([]);
+    setSelectionError("");
   }
   function enqueue() {
     if (!dialog?.destination || enqueueing.current || !selected.length || preparing) return;
@@ -578,10 +585,17 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
   }
   const visible = tasks;
   const pendingCount = visible.filter(task => isUploadTaskPending(task.state)).length;
-  const dialogOpen = Boolean(dialog);
-  const open = (destination?: Destination) => { selection.current?.abort(); setPreparing(false); setDialog({ destination }); setSelected([]); setIssues([]); setSelectionError(""); };
+  const open = (destination?: Destination) => {
+    selection.current?.abort();
+    setPreparing(false);
+    setSelected([]);
+    setIssues([]);
+    setSelectionError("");
+    setDialog({ destination });
+    setDialogOpen(true);
+  };
   const successFeedback = successNotice && (
-    <div className={`toast upload-success-toast ${dialog ? "is-inline" : ""}`} role="status" aria-live="polite">
+    <div className={`toast upload-success-toast ${dialogOpen ? "is-inline" : ""}`} role="status" aria-live="polite">
       <Check size={18} aria-hidden="true" />
       <div className="upload-success-copy">
         <strong>{successNotice.documents.length} 个文档已可检索</strong>
@@ -602,11 +616,17 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
   );
   return <Context.Provider value={{ tasks: visible, dialogOpen, open }}>
     {children}
-    {dialog && <Dialog title={dialog.destination?.replacement ? `替换 ${dialog.destination.filename} 的原件` : dialog.destination ? "上传文档" : "上传任务"}
-      onClose={closeDialog} restoreFocusSelector={dialog.destination ? "[data-upload-trigger]" : "[data-upload-tasks]"}>
+    {dialog && <Dialog open={dialogOpen} title={dialog.destination?.replacement ? `替换 ${dialog.destination.filename} 的原件` : dialog.destination ? "上传文档" : "上传任务"}
+      onClose={closeDialog}
+      initialFocusSelector={dialog.destination ? '.dropzone input[type="file"]' : undefined}
+      restoreFocusSelector={dialog.destination ? "[data-upload-trigger]" : "[data-upload-tasks]"}>
       <div className="upload-window">
         {dialog.destination && <>
-          <div className="upload-destination"><BookOpen size={15} /><span>{dialog.destination.name}</span></div>
+          <div className="upload-destination">
+            <span className="upload-destination-icon"><BookOpen size={15} /></span>
+            <span className="upload-destination-label">上传到</span>
+            <strong>{dialog.destination.name}</strong>
+          </div>
           <label className={`dropzone ${selected.length ? "has-file" : ""}`} onDragOver={e => e.preventDefault()} onDrop={e => {
             e.preventDefault(); if (preparing) return;
             const transfer = e.dataTransfer;
@@ -615,17 +635,11 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
             <input type="file" aria-label="选择文件" disabled={preparing} multiple={!dialog.destination.replacement}
               accept={DOCUMENT_ACCEPT + (dialog.destination.replacement ? "" : ",.zip")}
               onChange={e => { void choose(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-            <span className="upload-symbol"><Upload size={26} /></span>
+            <span className="upload-symbol"><Upload size={22} /></span>
             <strong>{preparing ? "正在整理文件" : selected.length ? `待上传 ${selected.length} 个文档` : "选择文件或拖拽到此处"}</strong>
-            <span>PDF、DOCX、MD、TXT、HTML、CSV、XLSX{!dialog.destination.replacement && "、ZIP"}</span>
+            <span className="dropzone-formats">PDF、DOCX、MD、TXT、HTML、CSV、XLSX{!dialog.destination.replacement && "、ZIP"}</span>
             <small>单文件最大 200 MiB{!dialog.destination.replacement && " · 每批最多 200 个文档、500 MiB"}</small>
           </label>
-          {!dialog.destination.replacement && <div className="upload-selection-actions">
-            <input type="file" ref={folderInput} aria-label="选择文件夹" className="sr-only" tabIndex={-1} disabled={preparing} multiple
-              {...{ webkitdirectory: "", directory: "" }} onChange={e => { void choose(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-            <button className="secondary" disabled={preparing} onClick={() => folderInput.current?.click()}><FolderOpen size={16} />选择文件夹</button>
-            {!!selected.length && <button className="secondary" disabled={preparing} onClick={() => { setSelected([]); setIssues([]); }}>清空待上传</button>}
-          </div>}
           {preparing && <p className="upload-preparing" role="status"><Loader2 size={16} className="spin" />正在检查文档和压缩包</p>}
           {!!selected.length && <ul className="upload-file-list">{selected.map(({ file, path }, i) => <li key={i}>
             <FileText size={14} /><span title={path}>{path}</span><small>{size(file.size)}</small>
@@ -635,13 +649,12 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
             <ul>{issues.map((issue, i) => <li key={i}><span>{issue.path}</span><small>{issue.reason}</small></li>)}</ul>
           </details>}
           {selectionError && <p className="form-error" role="alert">{selectionError}</p>}
-          <div className="upload-start"><button className="primary" disabled={!selected.length || preparing} onClick={enqueue}><Upload size={15} />上传{selected.length ? ` ${selected.length} 个文档` : ""}</button></div>
         </>}
         {!dialog.destination && !!visible.length && <div className="upload-task-summary" aria-live="polite">
           <span>{pendingCount} 项未完成</span>
           <span>{visible.filter(task => ["paused", "failed", "processing_failed"].includes(task.state)).length} 项需要处理</span>
         </div>}
-        <ul className="transfer-list" aria-label="上传任务">
+        {!!visible.length && <ul className="transfer-list" aria-label="上传任务">
           {visible.map(task => <li key={task.key}>
             <div className="transfer-heading"><FileText size={17} /><strong title={task.sourcePath || task.name}>{task.sourcePath || task.name}</strong><span>{size(task.size)}</span></div>
             <div className={`transfer-state ${["failed", "processing_failed"].includes(task.state) ? "is-failed" : task.state === "processing" ? "is-processing" : ""}`} aria-live="polite">
@@ -687,20 +700,48 @@ export function DocumentUploadProvider({ children }: { children: ReactNode }) {
                 </details>}
             </div>
           </li>)}
-        </ul>
+        </ul>}
         {!visible.length && !dialog.destination && <p className="upload-empty">没有上传任务</p>}
+        {dialog.destination && <div className="upload-actions">
+          {!dialog.destination.replacement && <div className="upload-selection-actions">
+            <input type="file" ref={folderInput} aria-label="选择文件夹" className="sr-only" tabIndex={-1} disabled={preparing} multiple
+              {...{ webkitdirectory: "", directory: "" }} onChange={e => { void choose(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+            <button type="button" className="secondary" disabled={preparing} onClick={() => folderInput.current?.click()}><FolderOpen size={16} aria-hidden="true" />选择文件夹</button>
+            {!!selected.length && <button type="button" className="secondary" disabled={preparing} onClick={() => { setSelected([]); setIssues([]); }}>清空待上传</button>}
+          </div>}
+          <div className="upload-start">
+            <button type="button" className="secondary" onClick={closeDialog}>取消</button>
+            <button type="button" className="primary" disabled={!selected.length || preparing} onClick={enqueue}><Upload size={15} aria-hidden="true" />上传{selected.length ? ` ${selected.length} 个文档` : ""}</button>
+          </div>
+        </div>}
       </div>
       {successFeedback}
     </Dialog>}
-    {!dialog && successFeedback}
+    {!dialogOpen && successFeedback}
   </Context.Provider>;
 }
 
-export function UploadTaskEntry({ onOpen }: { onOpen: () => void }) {
-  const { tasks, dialogOpen, open } = useDocumentUploads();
-  if (!tasks.length && !dialogOpen) return null;
+/**
+ * 上传任务入口。
+ *
+ * 两种形态共用同一套任务状态与弹窗：面板底部用「文字 + 数量」的整行入口，
+ * 只有图标导轨的页面用 compact 图标按钮。两种形态都常驻渲染，仅在存在进行中
+ * 任务时显示数量角标。
+ */
+export function UploadTaskEntry({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+  const { tasks, open } = useDocumentUploads();
   const pending = tasks.filter(t => isUploadTaskPending(t.state)).length;
-  return <button className="navigation-item upload-task-entry" data-upload-tasks onClick={() => { onOpen(); open(); }}>
-    <Upload size={18} /><span>上传任务</span><small>{pending}</small>
+  const count = pending > 99 ? "99+" : pending;
+  const button = <button className={`navigation-item upload-task-entry${compact ? " workspace-rail-action" : ""}`}
+    data-upload-tasks type="button"
+    aria-label={compact ? (pending > 0 ? `上传任务，${pending} 项进行中` : "上传任务") : undefined}
+    onClick={() => { onOpen(); open(); }}>
+    <Upload size={18} />
+    {compact
+      ? pending > 0 && <span className="workspace-rail-badge" aria-hidden="true">{count}</span>
+      : <><span>上传任务</span>{pending > 0 && <small>{count}</small>}</>}
   </button>;
+  return compact
+    ? <Tooltip content={pending > 0 ? `上传任务 · ${pending} 项进行中` : "上传任务"} side="right">{button}</Tooltip>
+    : button;
 }

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Download, File, FileText, ImageIcon, Info, Loader2, Maximize, Minus, Plus, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, File, FileText, ImageIcon, Loader2, Maximize, Minus, Plus, RotateCcw } from "lucide-react";
 import { downloadFile } from "./api";
 import { Modal } from "./modal";
+import * as Tabs from "../components/ui/tabs";
 import { Tooltip } from "../components/ui/tooltip";
-import { FileReaderSession, fileDownload, type FileReference } from "./file-preview-access";
+import { FileReaderSession, fileDownload, fileIdentity, type FileReference } from "./file-preview-access";
 import { pdfPreviewError } from "./pdf-preview-error";
 import type { ResourceFile } from "./resource-library";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from "pdfjs-dist";
@@ -13,7 +14,7 @@ import type { OfficePages } from "./office-preview";
 import "./resource-preview.css";
 
 function useFileSession(file: FileReference, scope: string, attempt: number, enabled = true) {
-  const identity = `${scope}:${file.type}:${file.id}:${attempt}`;
+  const identity = `${scope}:${fileIdentity(file)}:${attempt}`;
   const [state, setState] = useState<{ identity: string; reader: FileReaderSession | null; error: string }>({ identity, reader: null, error: "" });
   useEffect(() => {
     setState({ identity, reader: null, error: "" });
@@ -44,7 +45,7 @@ function Tool({ label, onClick, disabled, children }: { label: string; onClick: 
 
 type InlineImageProps = { file: FileReference; scope: string; onOpen: (element: HTMLElement) => void };
 export function InlineFileImage(props: InlineImageProps) {
-  return <InlineImage key={`${props.scope}:${props.file.type}:${props.file.id}`} {...props} />;
+  return <InlineImage key={`${props.scope}:${fileIdentity(props.file)}`} {...props} />;
 }
 
 function InlineImage({ file, scope, onOpen }: InlineImageProps) {
@@ -79,9 +80,11 @@ async function limited<T>(action: () => Promise<T>): Promise<T> {
   try { return await action(); } finally { active--; waiters.shift()?.(); }
 }
 
-type ThumbnailProps = { item: ResourceFile; scope: string; compact?: boolean };
+/** 缩略图只关心路径、类型与可用性：OSS 直列的文件没有台账 ID。 */
+type ThumbnailItem = { id?: string; path: string; content_type: string; availability?: ResourceFile["availability"] };
+type ThumbnailProps = { item: ThumbnailItem; scope: string; compact?: boolean };
 export function ResourceThumbnail(props: ThumbnailProps) {
-  return <Thumbnail key={`${props.scope}:${props.item.id}`} {...props} />;
+  return <Thumbnail key={`${props.scope}:${props.item.id ?? props.item.path}`} {...props} />;
 }
 
 function Thumbnail({ item, scope, compact = false }: ThumbnailProps) {
@@ -89,7 +92,11 @@ function Thumbnail({ item, scope, compact = false }: ThumbnailProps) {
   const [visible, setVisible] = useState(false), [url, setUrl] = useState(""), [ratio, setRatio] = useState(1.2);
   const image = item.content_type.startsWith("image/") && !/svg/i.test(item.content_type);
   const pdf = /\.pdf$/i.test(item.path), documentFile = /\.(pdf|docx?|pptx?)$/i.test(item.path);
-  const { reader } = useFileSession({ type: "resource", id: item.id, name: item.path }, scope, 0, visible && (image || pdf) && item.availability !== "missing");
+  // 有台账 ID 走 ID 授权；直列文件按路径授权，不伪造 ID，也不写入 UUID 登记。
+  const reference: FileReference = item.id
+    ? { type: "resource", id: item.id, name: item.path }
+    : { type: "resource-path", path: item.path, name: item.path };
+  const { reader } = useFileSession(reference, scope, 0, visible && (image || pdf) && item.availability !== "missing");
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "160px" });
     if (ref.current) observer.observe(ref.current);
@@ -132,7 +139,9 @@ function PdfPage({ reader, page, zoom, onCount, onError }: PageProps) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null), [width, setWidth] = useState(700), [busy, setBusy] = useState(true);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(100, entry.contentRect.width - 48)));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.max(100, entry.contentRect.width - 48));
+    });
     if (host.current) observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
@@ -174,7 +183,9 @@ function OfficePage({ reader, page, zoom, onCount, onError }: PageProps) {
   const [doc, setDoc] = useState<OfficePages | null>(null), [width, setWidth] = useState(700);
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(100, entry.contentRect.width - 32)));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.max(100, entry.contentRect.width - 32));
+    });
     if (host.current) observer.observe(host.current);
     return () => observer.disconnect();
   }, []);
@@ -196,14 +207,35 @@ function OfficePage({ reader, page, zoom, onCount, onError }: PageProps) {
   </div> : <div className="resource-reader-empty" role="status"><Loader2 size={22} className="spin" />正在打开文档</div>}</div>;
 }
 
-type ViewerProps = { file: FileReference; scope: string; onClose: () => void; restoreFocusSelector?: string; alternate?: ReactNode; initialPage?: number };
+type ViewerProps = {
+  file: FileReference;
+  scope: string;
+  onClose: () => void;
+  restoreFocusSelector?: string;
+  initialPage?: number;
+  renderParsedView?: (active: boolean) => ReactNode;
+  fileMeta?: { type: string; size: string };
+};
 export function FilePreview(props: ViewerProps) {
-  return <FileViewer key={`${props.scope}:${props.file.type}:${props.file.id}`} {...props} />;
+  return <FileViewer key={`${props.scope}:${fileIdentity(props.file)}`} {...props} />;
 }
 
-function FileViewer({ file, scope, onClose, restoreFocusSelector, alternate, initialPage = 1 }: ViewerProps) {
+const kindLabel: Record<string, string> = {
+  image: "图片", pdf: "PDF 文档", docx: "Word 文档", pptx: "PowerPoint 演示文稿", text: "文本文件",
+};
+
+function formatBytes(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MiB`;
+  if (value >= 1024) return `${Math.max(1, Math.round(value / 1024))} KiB`;
+  return `${value} B`;
+}
+
+function FileViewer({ file, scope, onClose, restoreFocusSelector, renderParsedView, fileMeta, initialPage = 1 }: ViewerProps) {
+  const [view, setView] = useState("original");
+  const parsed = view === "parsed";
   const [attempt, setAttempt] = useState(0), [error, setError] = useState(""), [url, setUrl] = useState(""), [text, setText] = useState<string | null>(null), [truncated, setTruncated] = useState(false);
-  const [page, setPage] = useState(initialPage), [count, setCount] = useState(0), [zoom, setZoom] = useState(1), [details, setDetails] = useState(false), [downloadError, setDownloadError] = useState("");
+  const [page, setPage] = useState(initialPage), [count, setCount] = useState(0), [zoom, setZoom] = useState(1), [downloadError, setDownloadError] = useState("");
   const { reader, error: accessError } = useFileSession(file, scope, attempt);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   const pointer = useRef<{ x: number; y: number; baseX: number; baseY: number } | null>(null);
@@ -226,31 +258,91 @@ function FileViewer({ file, scope, onClose, restoreFocusSelector, alternate, ini
   }, []);
   const kind = reader?.access.kind, paged = kind === "pdf" || kind === "docx" || kind === "pptx";
   const failure = accessError || error;
-  const download = <Tooltip content="下载原文件"><button type="button" className="file-download icon-button" aria-label="下载原文件" onClick={() => void downloadFile(fileDownload(file), file.name).catch(() => setDownloadError("下载失败，请重试"))}><Download size={18} /><span>下载原文件</span></button></Tooltip>;
+  const name = file.name.split("/").pop() || file.name;
+  const meta = (reader ? [kindLabel[kind ?? ""] ?? "文件", formatBytes(reader.access.size_bytes)]
+    : [fileMeta?.type, fileMeta?.size]).filter(Boolean).join(" · ");
+  const download = <button type="button" className="file-download" aria-label="下载原文件"
+    onClick={() => void downloadFile(fileDownload(file), file.name).catch(() => setDownloadError("下载失败，请重试"))}>
+    <Download size={17} aria-hidden="true" /><span>下载原文件</span></button>;
   const tools = <div className="file-viewer-tools">
     {paged && <><Tool label="上一页" disabled={page <= 1 || !count} onClick={() => setPage(value => value - 1)}><ChevronLeft size={18} /></Tool><span className="file-page-count">{page} / {count || "—"}</span><Tool label="下一页" disabled={page >= count} onClick={() => setPage(value => value + 1)}><ChevronRight size={18} /></Tool></>}
-    {(paged || kind === "image") && <><Tool label="缩小" disabled={zoom <= .25} onClick={() => setZoom(value => Math.max(.25, value - .25))}><Minus size={18} /></Tool><span className="file-zoom">{Math.round(zoom * 100)}%</span><Tool label="放大" disabled={zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + .25))}><Plus size={18} /></Tool><Tool label="适应窗口" onClick={() => { setZoom(1); setDrag({ x: 0, y: 0 }); }}><Maximize size={18} /></Tool></>}
+    {(paged || kind === "image") && <><span className="file-tool-divider" aria-hidden="true" /><Tool label="缩小" disabled={zoom <= .25} onClick={() => setZoom(value => Math.max(.25, value - .25))}><Minus size={18} /></Tool><span className="file-zoom">{Math.round(zoom * 100)}%</span><Tool label="放大" disabled={zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + .25))}><Plus size={18} /></Tool><Tool label="适应窗口" onClick={() => { setZoom(1); setDrag({ x: 0, y: 0 }); }}><Maximize size={18} /></Tool></>}
   </div>;
-  return <Modal title={file.name.split("/").pop() || file.name} wide onClose={onClose} restoreFocusSelector={restoreFocusSelector}
-    initialFocusSelector='.modal-heading button[aria-label="关闭"]'
-    headerActions={<div className="file-viewer-header-actions">{tools}<Tool label="文件信息" onClick={() => setDetails(value => !value)}><Info size={18} /></Tool>{download}</div>}>
-    <div className={`file-viewer ${kind === "unsupported" ? "file-viewer-unsupported" : ""}`}>
-      {details && <div className="file-viewer-info">{reader ? `${reader.access.filename} · ${reader.access.content_type} · ${(reader.access.size_bytes / 1024).toFixed(1)} KB` : file.name}</div>}
-      {alternate}
-      {failure ? <div className="resource-reader-empty" role="alert"><FileText size={36} strokeWidth={1.2} /><p>{failure}</p><button className="secondary" type="button" onClick={() => { setError(""); setAttempt(value => value + 1); }}><RotateCcw size={16} />重试</button></div>
+  // 原件不可读时，下载操作只在原件状态区显示一次；解析页保留原件下载入口。
+  const actions = parsed
+    ? <div className="file-viewer-header-actions">{download}</div>
+    : failure || !reader || (renderParsedView && kind === "unsupported") ? undefined
+      : <div className="file-viewer-header-actions">{tools}<span className="file-viewer-divider" aria-hidden="true" />{download}</div>;
+  const original = <>
+      {failure ? <div className="file-viewer-state" role="alert">
+        <span className="file-viewer-state-icon"><FileText size={26} strokeWidth={1.4} aria-hidden="true" /></span>
+        <p className="file-viewer-state-title">文件暂时无法打开</p>
+        <p className="file-viewer-state-copy">{failure}</p>
+        <div className="file-viewer-state-actions">
+          <button className="primary" type="button" onClick={() => void downloadFile(fileDownload(file), file.name).catch(() => setDownloadError("下载失败，请重试"))}><Download size={16} aria-hidden="true" />下载原文件</button>
+          <button className="secondary" type="button" onClick={() => { setError(""); setAttempt(value => value + 1); }}><RotateCcw size={16} aria-hidden="true" />重试</button>
+        </div>
+      </div>
         : reader && kind === "pdf" ? <PdfPage reader={reader} page={page} zoom={zoom} onCount={setPageCount} onError={setError} />
           : reader && (kind === "docx" || kind === "pptx") ? <OfficePage reader={reader} page={page} zoom={zoom} onCount={setPageCount} onError={setError} />
             : reader && url ? <div className="resource-image-stage" onPointerDown={event => { if (zoom <= 1) return; event.currentTarget.setPointerCapture(event.pointerId); pointer.current = { x: event.clientX, y: event.clientY, baseX: drag.x, baseY: drag.y }; }}
               onPointerMove={event => { if (pointer.current) setDrag({ x: pointer.current.baseX + event.clientX - pointer.current.x, y: pointer.current.baseY + event.clientY - pointer.current.y }); }} onPointerUp={() => { pointer.current = null; }} onPointerCancel={() => { pointer.current = null; }}>
               <img src={url} alt={file.name} draggable={false} onError={() => setError("图片未能加载，请重试")} style={{ transform: `translate(${drag.x}px, ${drag.y}px) scale(${zoom})` }} /></div>
-              : reader && text !== null ? <>{truncated && <div className="file-viewer-info">仅显示部分文字，完整内容请下载查看</div>}<pre className="resource-plain-text">{text}</pre></>
-                : kind === "unsupported" ? <div className="resource-reader-empty"><File size={36} strokeWidth={1.2} /><p>此格式请下载后查看</p></div>
-                  : <div className="resource-reader-empty" role="status"><Loader2 size={24} className="spin" />正在打开文件</div>}
+              : reader && text !== null ? <div className="file-viewer-reading">
+                {truncated && <p className="file-viewer-note">仅显示部分文字，完整内容请下载查看</p>}
+                <pre className="resource-plain-text">{text}</pre></div>
+                : kind === "unsupported" ? <div className="file-viewer-state">
+                  <span className="file-viewer-state-icon"><File size={26} strokeWidth={1.4} aria-hidden="true" /></span>
+                  <p className="file-viewer-state-title">此格式暂不支持预览</p>
+                  <p className="file-viewer-state-copy">下载原文件后，用本地应用打开查看。</p>
+                  <div className="file-viewer-state-actions">
+                    <button className="primary" type="button" onClick={() => void downloadFile(fileDownload(file), file.name).catch(() => setDownloadError("下载失败，请重试"))}><Download size={16} aria-hidden="true" />下载原文件</button>
+                  </div>
+                </div>
+                  : <div className="file-viewer-loading" role="status">
+                    <span className="file-viewer-skeleton" aria-hidden="true" />
+                    <p><Loader2 size={16} className="spin" aria-hidden="true" />正在打开文件</p>
+                  </div>}
+  </>;
+  return <Modal title={name} wide onClose={onClose} restoreFocusSelector={restoreFocusSelector}
+    subtitle={meta || undefined}
+    initialFocusSelector={renderParsedView ? '.file-viewer-tabs [data-state="active"]' : '.modal-heading button[aria-label="关闭"]'}
+    headerActions={actions}>
+    {renderParsedView ? (
+      <Tabs.Root className="file-viewer file-viewer-with-tabs" value={view} onValueChange={setView} activationMode="manual">
+        <Tabs.List className="file-viewer-tabs" aria-label="文档查看方式">
+          <Tabs.Trigger value="original">原文件</Tabs.Trigger>
+          <Tabs.Trigger value="parsed">解析文本</Tabs.Trigger>
+        </Tabs.List>
+        {/* 保留原件画布与滚动容器，切回时不重建 PDF 或 Office 预览。 */}
+        <Tabs.Content className="file-viewer-pane" value="original" forceMount hidden={parsed}>{original}</Tabs.Content>
+        <Tabs.Content className="file-viewer-pane" value="parsed" forceMount hidden={!parsed}>{renderParsedView(parsed)}</Tabs.Content>
+        {downloadError && <p className="file-download-error" role="alert">{downloadError}</p>}
+      </Tabs.Root>
+    ) : <div className={`file-viewer ${kind === "unsupported" ? "file-viewer-unsupported" : ""}`}>
+      {original}
       {downloadError && <p className="file-download-error" role="alert">{downloadError}</p>}
-    </div>
+    </div>}
   </Modal>;
 }
 
-export function ResourcePreview({ item, ...props }: { item: ResourceFile; scope: string; onClose: () => void; restoreFocusSelector?: string }) {
-  return <FilePreview file={{ type: "resource", id: item.id, name: item.path }} {...props} />;
+/**
+ * 资源预览入口。台账文件用 ID，OSS 直列文件用路径，两者共用同一个查看器。
+ *
+ * Args:
+ *     item: 台账资源；与 ``path`` 二选一。
+ *     path: 直列条目的完整路径；没有台账 ID 时使用。
+ *     scope: 账号与工作区隔离键。
+ *     onClose: 关闭预览并归还焦点。
+ *     restoreFocusSelector: 关闭后焦点返回的选择器。
+ */
+export function ResourcePreview({ item, path, name, ...props }: {
+  item?: ResourceFile; path?: string; name?: string; scope: string; onClose: () => void; restoreFocusSelector?: string;
+}) {
+  const target = item?.path ?? path ?? "";
+  const displayName = name || target;
+  const file: FileReference = item?.id
+    ? { type: "resource", id: item.id, name: displayName }
+    : { type: "resource-path", path: target, name: displayName };
+  return <FilePreview file={file} {...props} />;
 }

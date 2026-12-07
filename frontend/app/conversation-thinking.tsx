@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { Brain, ChevronRight, Loader2, RefreshCw } from "lucide-react";
+import { ShimmeringText } from "@animate-ui/react/primitives/texts/shimmering";
 import { request } from "./api";
 import type { DisplayBlock } from "./conversation-display";
 
@@ -37,7 +38,7 @@ export function ConversationThinking({ block, conversationId, messageId, message
       <ChevronRight size={14} className={`activity-chevron${expanded ? " expanded" : ""}`} aria-hidden="true" />
       {running ? <Loader2 size={14} className="spin activity-current-icon" aria-hidden="true" />
         : <Brain size={14} aria-hidden="true" />}
-      <span>{label}</span>
+      <span>{running ? <ShimmeringText text={label} color="var(--agent)" shimmeringColor="#a5b4fc" /> : label}</span>
     </button>
     {expanded && <div className="thinking-content" id={regionId}>
       {error ? <div className="thinking-read-error" role="alert"><span>{error}</span>

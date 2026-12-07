@@ -15,6 +15,7 @@ from app.admin.router import router as admin_router
 from app.billing.credits import build_router as build_usage_router
 from app.cloud_computer.preview import router as cloud_preview_router
 from app.cloud_computer.runtime import router as cloud_computer_router
+from app.files.direct_file import router as direct_file_router
 from app.files.preview_access import router as file_preview_access_router
 from app.files.quotas import router as storage_billing_router
 from app.files.resources import router as resources_router
@@ -224,6 +225,7 @@ app.include_router(site_settings_router)
 app.include_router(search_settings_router)
 app.include_router(workspace_files_router)
 app.include_router(resources_router)
+app.include_router(direct_file_router)
 app.include_router(file_preview_access_router)
 app.include_router(storage_billing_router)
 app.include_router(build_payment_router(get_db))
@@ -238,4 +240,3 @@ app.include_router(cloud_preview_router)
 app.include_router(admin_router)
 app.include_router(selection_router)
 app.include_router(deployment_router)
-

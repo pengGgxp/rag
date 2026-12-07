@@ -158,19 +158,13 @@ function AccountPage({
               </p>
             )}
             {tab === "account" ? (
-              <>
-                <div className="account-identity">
-                  <UserRound size={22} />
-                  <div>
-                    <strong>{session.user.name}</strong>
-                    <p>{session.user.email}</p>
-                  </div>
+              <div className="account-identity">
+                <UserRound size={22} />
+                <div>
+                  <strong>{session.user.name}</strong>
+                  <p>{session.user.email}</p>
                 </div>
-                <dl className="settings-details">
-                  <div><dt>姓名</dt><dd>{session.user.name}</dd></div>
-                  <div><dt>邮箱</dt><dd>{session.user.email}</dd></div>
-                </dl>
-              </>
+              </div>
             ) : tab === "security" ? (
               <>
                 <section className="settings-section">
@@ -248,7 +242,7 @@ function AccountPage({
                       onChange={(event) => setPassword(event.target.value)}
                     />
                   </label>
-                  <button className="secondary" disabled={busy}>
+                  <button className="primary" disabled={busy}>
                     <Check size={15} />
                     保存密码
                   </button>
