@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from io import BytesIO
 from typing import Literal
 import mimetypes
+import re
 from contextlib import ExitStack
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, Form
@@ -49,6 +50,32 @@ def _path(path: str, *, allow_root=True) -> str:
             return ""
         raise HTTPException(422, "路径不能为空")
     return workspace_files.valid_path(path)
+
+
+def _natural_name_key(value):
+    """拆出数字段，让同类中的「资料 2」排在「资料 10」前。"""
+    tokens = []
+    for part in re.split(r"([0-9]+)", value.lower()):
+        if not part:
+            continue
+        if part.isascii() and part.isdigit():
+            number = part.lstrip("0") or "0"
+            tokens.append((ord("0"), len(number), number))
+        else:
+            tokens.extend((ord(char),) for char in part)
+    return tokens, value
+
+
+def _type_name_key(item):
+    """台账分页也先按文件夹、类型，再按自然名称排序。"""
+    group = ""
+    if item["kind"] == "file":
+        name = item["name"]
+        extension = name.rsplit(".", 1)[-1].strip().lower() if "." in name else ""
+        mime = (item.get("content_type") or "").partition(";")[0].strip().lower()
+        group = extension or (mime if mime != "application/octet-stream" else "")
+    return (item["kind"] != "directory", not group, _natural_name_key(group),
+            _natural_name_key(item["name"]), _natural_name_key(item["path"]))
 
 
 def _children(db, access, current: str, query: str, sort: str, direction: str, source: str):
@@ -102,7 +129,7 @@ def _children(db, access, current: str, query: str, sort: str, direction: str, s
         needle = query.casefold()
         items = [item for item in items if needle in item["path"].casefold()]
     if sort == "type":
-        key = lambda item: ("0" if item["kind"] == "directory" else "1", item.get("content_type", "").casefold(), item["name"].casefold())
+        key = _type_name_key
     elif sort == "updated_at":
         key = lambda item: item.get("updated_at", "")
     else:

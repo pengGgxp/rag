@@ -342,6 +342,34 @@ def test_browse_falls_back_to_ledger_without_signature_or_with_search(accounts, 
     assert direct_store.list_calls == []
 
 
+def test_type_directory_browse_keeps_oss_cursor_or_sorted_ledger_offset(accounts, direct_store, monkeypatch):
+    """直列按键序供客户端收齐；台账回退时服务端先排序再截页。"""
+    (client, _, _), db = accounts
+    register(client)
+    root = shared.prefix(access_for(client, db).user_id)
+    for path in ("a10.txt", "a2.TXT", "z.pdf", "子目录/说明.txt"):
+        direct_store.objects[root + path] = b"data"
+    params = {"view": "oss", "sort": "type", "limit": 2}
+    first = client.get("/resources/browse", params=params)
+    assert first.status_code == 200
+    assert first.json()["mode"] == "oss" and first.json()["has_more"]
+    second = client.get("/resources/browse", params={**params, "cursor": first.json()["next_cursor"]})
+    assert second.status_code == 200 and second.json()["mode"] == "oss"
+    assert {item["path"] for page in (first, second) for item in page.json()["items"]} == {
+        "a10.txt", "a2.TXT", "z.pdf", "子目录",
+    }
+    assert ledger_counts(db) == (0, 0)
+
+    unsigned = get_settings().model_copy(
+        update={"auth_secret_key": None, "site_config_encryption_key": None})
+    monkeypatch.setattr(direct_browse, "get_settings", lambda: unsigned)
+    for offset, expected in ((0, ["子目录", "z.pdf"]), (2, ["a2.TXT", "a10.txt"])):
+        response = client.get("/resources/browse", params={**params, "offset": offset})
+        assert response.status_code == 200
+        assert "mode" not in response.json() and response.json()["offset"] == offset
+        assert [item["path"] for item in response.json()["items"]] == expected
+
+
 def test_browse_oss_surfaces_storage_failure_instead_of_empty_page(accounts, direct_store, monkeypatch):
     """对象存储列目录失败时上抛 503，不能吞掉错误伪装成空目录。"""
     (client, _, _), db = accounts
