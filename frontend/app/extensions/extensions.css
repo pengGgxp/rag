@@ -26,21 +26,19 @@
 .extension-row-title::after { content: ""; position: absolute; inset: 0; }
 .extension-row-action { position: relative; z-index: 1; }
 .extension-row-action.icon-button { width: var(--form-control-height); height: var(--form-control-height); }
-.extension-install { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .extension-symbol { width: 40px; height: 40px; display: grid; place-items: center; background: var(--surface-muted); border-radius: var(--form-radius); color: var(--accent); }
 .extension-copy { min-width: 0; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
 .extension-copy strong { overflow-wrap: anywhere; }
 .extension-copy > span { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .extension-meta { display: grid; justify-items: end; gap: 2px; text-align: right; color: var(--text-secondary); font-size: 12px; }
 .extension-meta > span { display: inline-flex; align-items: center; gap: 5px; }
-.extension-meta[data-status="installed"] { color: var(--success-foreground); }
+.extension-skill-path { max-width: 34ch; overflow-wrap: anywhere; color: var(--muted); font-variant-numeric: tabular-nums; }
 .extension-meta .extension-repair { color: var(--danger); }
 .extension-empty { display: grid; justify-items: center; gap: 12px; color: var(--muted); text-align: center; padding: 56px 16px; }
 .extension-empty p { margin: 0; }
 .extension-empty a { display: inline-flex; align-items: center; text-decoration: none; }
 .extension-load-error p { color: var(--danger); }
 .extension-stale-results { margin-bottom: 10px; }
-.skill-catalog-feedback { margin: 12px 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .skill-more-trigger[aria-expanded="true"] { background: var(--brand-soft); color: var(--brand); }
 /* 缩放在浮层内层执行，沿用定位层计算出的触发方向。 */
 .selection-surface:has(.skill-action-menu) > div { transform-origin: inherit; }
@@ -48,8 +46,8 @@
 .skill-action-menu button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 36px; padding: 6px 10px; background: transparent; border: 0; border-radius: var(--form-radius); text-align: left; font-size: 13px; font-weight: 500; color: var(--ink); }
 .skill-action-menu button > svg { flex-shrink: 0; color: var(--muted); }
 .skill-action-menu button:focus-visible { outline-offset: -2px; }
-.skill-action-menu .skill-uninstall, .skill-action-menu .skill-uninstall > svg { color: var(--danger); }
-.skill-action-menu .selection-item-slot:has(.skill-uninstall) .selection-highlight { background: var(--danger-soft); }
+.skill-action-menu .skill-danger, .skill-action-menu .skill-danger > svg { color: var(--danger); }
+.skill-action-menu .selection-item-slot:has(.skill-danger) .selection-highlight { background: var(--danger-soft); }
 .skill-action-separator { height: 1px; margin: 4px; background: var(--line); }
 @media (max-width: 700px), (pointer: coarse) {
   .skill-action-menu button, .extension-row-action.skill-more-trigger { min-height: var(--form-touch-height); min-width: var(--form-touch-height); }

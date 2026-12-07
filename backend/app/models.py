@@ -1140,6 +1140,29 @@ class WorkspaceSkillInstall(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SkillPresetInitialization(Base):
+    """新账号一次性预置 Skill 的持久初始化状态。
+
+    该行只在新账号统一建号路径创建；既有账号没有该行，因此永远不会被补发。
+    状态而非工作区文件是否存在决定是否重试，文件被用户删除后也不会重建。
+    """
+
+    __tablename__ = "skill_preset_initializations"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    receipt: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ProductSuggestion(Base):
     __tablename__ = "product_suggestions"
     __table_args__ = (UniqueConstraint("user_id", "request_id", name="uq_suggestion_request"),)

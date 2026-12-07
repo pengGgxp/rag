@@ -2,9 +2,20 @@
 import { useEffect, useState } from "react";
 import { ApiError, request } from "../api";
 import { useAuth } from "../auth";
-import type { ResourceFile } from "../resource-library";
-type SkillSummary = { id: string; name: string; description: string; enabled: boolean };
 import type { MCPConnection, WorkbenchStatus } from "./extension-data";
+
+type SkillSummary = { id: string; name: string; description: string; enabled: boolean };
+/**
+ * GET /agent/skills 现在返回工作区清单而不是目录文件；清单没有 UUID，
+ * 对话里只把真实清单路径当作稳定标识用于展示和插入，不影响 MCP 选择。
+ */
+type WorkspaceSkill = {
+  path?: string;
+  manifest_path?: string;
+  name: string | null;
+  description?: string;
+  manifest_error?: string | null;
+};
 
 export function useExtensionCatalog(open: boolean) {
   const { session } = useAuth();
@@ -18,10 +29,18 @@ export function useExtensionCatalog(open: boolean) {
     if (!open) return;
     const controller = new AbortController();
     setLoading(true); setError(""); setSkills([]); setServers([]);
-    Promise.all([request<ResourceFile[]>("/agent/skills", { signal: controller.signal }),
+    Promise.all([request<WorkspaceSkill[]>("/agent/skills", { signal: controller.signal }),
       request<MCPConnection[]>("/agent/mcp", { signal: controller.signal }),
       request<WorkbenchStatus>("/question-workbench", { signal: controller.signal })])
-      .then(([s, m, w]) => { if (!controller.signal.aborted) { setSkills(s.map(item => ({ id: item.id, name: item.path, description: "个人资源", enabled: true }))); setServers(m); setWorkbench(w); } })
+      .then(([s, m, w]) => {
+        if (controller.signal.aborted) return;
+        // 损坏或缺少名称的清单不在聊天扩展中出现，由用户页提示修复。
+        setSkills(s.filter(item => item.name && !item.manifest_error).map(item => ({
+          id: item.manifest_path ?? item.path ?? item.name ?? "",
+          name: item.name ?? "", description: item.description ?? "", enabled: true,
+        })));
+        setServers(m); setWorkbench(w);
+      })
       .catch(e => { if (!controller.signal.aborted) setError(e instanceof ApiError ? e.message : "扩展加载失败，请重试"); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();

@@ -93,7 +93,6 @@ export function ExtensionPicker({ selection, disabled, supportsTools, onChange }
           </section>
           {!!unavailable && <p className="extension-picker-unavailable">{unavailable} 个已选扩展不可用 <button type="button" className="text-button" disabled={saving} onClick={() => void change({
             ...effective,
-            skill_ids: effective.skill_ids.filter(id => skills.some(item => item.id === id && item.enabled)),
             mcp_server_ids: effective.mcp_server_ids.filter(id => servers.some(item => item.id === id && item.enabled && item.allowed_tools.length)),
           })}>移除</button></p>}
         </>}

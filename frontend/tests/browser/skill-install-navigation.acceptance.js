@@ -1,162 +1,102 @@
-// 使用已登录临时 owner 的 playwright-cli run-code --filename 执行。
-// 仅本地隔离预览；真实安装和详情响应，延迟不修改响应内容。只清理本轮夹具。
+// 历史文件名保留：平台安装与安装导航已随平台目录下线；本脚本改为工作区路径详情 / UUID 详情导航验收。
+// 运行（对已登录的隔离账号 session）：
+//   npx --yes --package @playwright/cli playwright-cli -s=<session> run-code --filename frontend/tests/browser/skill-install-navigation.acceptance.js
+// API 默认 http://localhost:8169，可用 RAG_ACCEPTANCE_API 覆盖；只清理本轮唯一命名的夹具。
 async (page) => {
-  const assert = (ok, message) => { if (!ok) throw Error(message); };
-  const web = 'http://localhost:3000';
-  const api = 'http://localhost:8000';
-  assert(new URL(page.url()).origin === web, '仅允许本地隔离预览');
-  const session = await (await page.request.get(api + '/auth/me')).json();
-  assert(session.user.email === 'issue100-local@example.com', '仅允许临时验收 owner');
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const web = new URL(page.url()).origin;
+  assert(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(web), '只允许本地隔离预览');
+  const api = globalThis.process?.env?.RAG_ACCEPTANCE_API ?? 'http://localhost:8169';
+  const session = await (await page.request.get(`${api}/auth/me`)).json();
+  assert(session.user?.email, '需要已登录的本地验收账号');
   const headers = { 'X-RAG-Request': '1', 'X-CSRF-Token': session.csrf_token };
-  // 预先在隔离数据库创建此一次性源包维护账号；不提升 owner 的站点权限。
-  const admin = await page.context().browser().newContext();
-  const login = await admin.request.post(api + '/auth/login', { headers: { 'X-RAG-Request': '1' }, data: { email: 'issue100-navigation-admin@example.com', password: 'local-navigation-fixture-100' } });
-  assert(login.ok(), '临时源包管理员登录失败');
-  const adminSession = await (await admin.request.get(api + '/auth/me')).json();
-  const adminHeaders = { 'X-RAG-Request': '1', 'X-CSRF-Token': adminSession.csrf_token };
-  const name = `导航回归-${Date.now()}`;
-  const draft = { name, description: '仅本轮导航验收', markdown: '# 导航回归\n\n仅验证安装后的导航。', files: [], enabled: true };
-  const created = await admin.request.post(api + '/site/admin/skills', { headers: adminHeaders, data: draft });
-  assert(created.ok(), `创建临时源包失败：${created.status()}`);
-  const pack = await created.json();
-  const detail = api + '/agent/skills/platform/' + pack.id;
-  const install = detail + '/install';
-  const url = `${web}/extensions/skills/${pack.id}?platform=1`;
+  const stamp = Date.now();
+  const name = `导航验收-${stamp}`;
+  const body = `---\nname: ${name}\ndescription: 仅本轮导航验收\n---\n\n# 导航验收\n\n只验证路径详情与 UUID 详情。\n`;
+  let directory = '';
+  const cleanup = async () => {
+    if (!directory) return;
+    const preview = await page.request.post(`${api}/resources/operations/delete-preview`, { headers, data: { paths: [directory] } });
+    if (!preview.ok()) return;
+    const { confirmation } = await preview.json();
+    await page.request.post(`${api}/resources/operations/delete`, { headers, data: { paths: [directory], confirmation, request_id: crypto.randomUUID() } });
+  };
   const button = label => page.getByRole('button', { name: label, exact: true });
   const link = label => page.getByRole('link', { name: label, exact: true });
-  const assertNoUnderline = async label => {
-    const decoration = await link(label).evaluate(element => getComputedStyle(element).textDecorationLine);
-    assert(decoration === 'none', `${label} 不应显示下划线`);
-  };
   const results = [];
-  let delayedReads = 0;
-  const delayedDetail = async route => {
-    const actual = await route.fetch();
-    delayedReads++;
-    await new Promise(resolve => setTimeout(resolve, 900));
-    await route.fulfill({ response: actual });
-  };
-  async function cleanInstall() {
-    const response = await page.request.get(api + '/agent/skills');
-    assert(response.ok(), '读取临时安装失败');
-    const paths = (await response.json()).filter(skill => skill.name === name && skill.directory === `.skills/${name}`).map(skill => skill.directory);
-    if (!paths.length) return;
-    const preview = await page.request.post(api + '/resources/operations/delete-preview', { headers, data: { paths } });
-    assert(preview.ok(), '临时目录删除预检失败');
-    const { confirmation } = await preview.json();
-    const deleted = await page.request.post(api + '/resources/operations/delete', { headers, data: { paths, confirmation, request_id: crypto.randomUUID() } });
-    assert(deleted.ok(), '临时目录清理失败');
-  }
   try {
-    await page.goto(`${web}/extensions/skills/new?returnTo=%2Fextensions`);
-    await link('返回 Skill 仓库').waitFor();
-    await assertNoUnderline('返回 Skill 仓库');
-    await assertNoUnderline('在工作区查看');
-    results.push('添加 Skill 页面两个导航链接均无下划线');
+    const created = await page.request.post(`${api}/agent/skills/import`, {
+      headers, multipart: { file: { name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from(body) } },
+    });
+    assert(created.ok(), `导入夹具失败：${created.status()}`);
+    directory = (await created.json()).directory;
+    const manifestPath = `${directory}/SKILL.md`;
+    const resolved = await page.request.get(`${api}/agent/skills/by-path?path=${encodeURIComponent(manifestPath)}`, { headers });
+    assert(resolved.ok(), 'by-path 应能解析真实清单');
+    const uuid = (await resolved.json()).id;
+    assert(uuid, 'by-path 必须返回真实 UUID');
+    results.push('by-path 返回真实 UUID 与正文');
 
-    for (const [width, label, target] of [[1440, '返回 Skill 仓库', '/extensions'], [700, '在工作区查看', '/resources'], [390, '在工作区查看', '/resources']]) {
-      await cleanInstall();
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(url);
-      await button('安装到当前工作区').waitFor();
-      // GET 如仍存在就延迟真实响应；去掉多余 GET 后，首次导航也必须成功。
-      await page.route(detail, delayedDetail);
-      await button('安装到当前工作区').click();
-      await page.getByRole('status').filter({ hasText: `已安装到 .skills/${name}` }).waitFor();
-      await link(label).click();
-      await page.waitForURL(current => current.pathname === target, { timeout: 3000 });
-      if (target === '/resources') {
-        assert(new URL(page.url()).searchParams.get('path') === `.skills/${name}`, '必须定位真实安装目录');
-        await page.getByRole('option', { name: 'SKILL.md', exact: true }).waitFor();
-      } else await button(name).waitFor();
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px 整页溢出`);
-      await page.screenshot({ path: `output/playwright/issue100-install-navigation/${width}-first-click.png`, fullPage: true });
-      results.push(`${width}px ${label}：首次点击成功`);
-      await page.unroute(detail, delayedDetail);
-      await page.goto(url);
-      await link('在工作区查看').waitFor();
-      await page.screenshot({ path: `output/playwright/issue100-install-navigation/${width}-installed-detail.png`, fullPage: true });
-    }
+    const returnTo = `/extensions?q=${encodeURIComponent(name)}`;
+    const detailUrl = `${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&returnTo=${encodeURIComponent(returnTo)}`;
+    await page.goto(detailUrl);
+    await page.getByRole('heading', { name, exact: true }).first().waitFor();
+    const back = link('返回 Skill 仓库');
+    assert(await back.getAttribute('href') === returnTo, '详情应携带并复用列表 returnTo');
+    assert(await back.evaluate(element => getComputedStyle(element).textDecorationLine === 'none'), '返回链接不应有下划线');
+    await back.click();
+    await page.waitForURL(url => url.pathname === '/extensions');
+    assert(await page.getByLabel('搜索 Skill', { exact: true }).inputValue() === name, '返回后应恢复列表搜索');
+    results.push('路径详情深链与返回恢复列表筛选');
 
-    await cleanInstall();
-    await page.goto(url);
-    await button('安装到当前工作区').waitFor();
-    let finishWrite;
-    let wrote;
-    const writeFinished = new Promise(resolve => { wrote = resolve; });
-    const hold = new Promise(resolve => { finishWrite = resolve; });
-    const pendingInstall = async route => {
-      const actual = await route.fetch();
-      wrote();
-      await hold;
-      await route.fulfill({ response: actual });
-    };
-    await page.route(install, pendingInstall);
-    try {
-      await button('安装到当前工作区').click();
-      await writeFinished;
-      assert(await button('安装到当前工作区').isDisabled(), '写入响应未完成时禁重复安装');
-      await link('返回 Skill 仓库').click();
-      assert(new URL(page.url()).pathname.endsWith(pack.id), '写入中仍须保护导航');
-    } finally { finishWrite(); }
-    await page.getByRole('status').filter({ hasText: '已安装到 .skills/' }).waitFor();
-    await page.unroute(install, pendingInstall);
-    results.push('真实安装响应未完成时仍保护导航及重复提交');
+    await page.goto(`${web}/extensions/skills/${uuid}?returnTo=%2Fextensions`);
+    await page.getByRole('heading', { name, exact: true }).first().waitFor();
+    await button('编辑 Skill').click();
+    assert((await page.getByRole('textbox', { name: 'Skill 内容' }).inputValue()).includes('路径详情与 UUID 详情'), 'UUID 详情链接应继续可用');
+    results.push('既有 UUID 详情链接继续可读可编辑');
 
-    // 安装后的重复请求返回真实 existing 路径，同样应解除保护。
-    await cleanInstall();
-    await page.goto(url);
-    await button('安装到当前工作区').waitFor();
-    const installed = await page.request.post(install, { headers });
-    assert(installed.ok(), '准备真实已安装分支失败');
-    await button('安装到当前工作区').click();
-    await page.getByRole('status').filter({ hasText: `工作区已有：.skills/${name}` }).waitFor();
-    await link('在工作区查看').click();
-    await page.waitForURL(current => current.pathname === '/resources');
-    results.push('already_installed 真实路径及首次导航');
+    await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&action=edit&returnTo=%2Fextensions`);
+    await page.getByRole('textbox', { name: 'Skill 内容' }).waitFor();
+    results.push('路径详情支持 action=edit 直接进入编辑');
 
-    // 使用管理员停用自己的临时包制造真实 404，不伪造网络错误。
-    await cleanInstall();
-    await page.goto(url);
-    await button('安装到当前工作区').waitFor();
-    const disabled = await admin.request.put(api + '/site/admin/skills/' + pack.id, { headers: adminHeaders, data: { ...draft, enabled: false, version: pack.version } });
-    assert(disabled.ok(), '停用临时源包失败');
-    const disabledValue = await disabled.json();
-    await button('安装到当前工作区').click();
-    await page.getByRole('alert').filter({ hasText: 'Skill 不存在或已停用' }).waitFor();
-    assert(await link('在工作区查看').count() === 0 && await button('安装到当前工作区').isEnabled(), '失败不得显示成功路径，必须可重试');
-    const enabled = await admin.request.put(api + '/site/admin/skills/' + pack.id, { headers: adminHeaders, data: { ...draft, version: disabledValue.version } });
-    assert(enabled.ok(), '重新启用临时源包失败');
-    await button('安装到当前工作区').click();
-    await page.getByRole('status').filter({ hasText: '已安装到 .skills/' }).waitFor();
+    await page.goto(`${web}/extensions/skills/workspace`);
+    await page.getByText('链接缺少 Skill 路径，请返回列表重新打开。', { exact: true }).waitFor();
+    results.push('缺少路径时给出可操作的错误状态');
+
+    await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(`.skills/不存在-${stamp}/SKILL.md`)}`);
+    await page.getByText('Skill 不存在或已被移动，请返回列表重新打开。', { exact: true }).waitFor();
     await link('返回 Skill 仓库').click();
-    await page.waitForURL(current => current.pathname === '/extensions');
-    results.push('真实 404 无虚假成功，恢复后可重试及首次返回');
+    await page.waitForURL(url => url.pathname === '/extensions');
+    results.push('不存在路径显示 404 错误并可返回');
 
-    const own = (await (await page.request.get(api + '/agent/skills')).json()).find(skill => skill.name === name);
-    assert(own, '必须发现真实安装文件');
-    await page.goto(`${web}/extensions/skills/${own.id}?action=edit`);
-    const editor = page.getByRole('textbox', { name: 'Skill 内容' });
-    await editor.waitFor();
-    const original = await editor.inputValue();
-    await editor.fill(original + '\n未保存导航保护');
+    await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&returnTo=${encodeURIComponent('https://example.test/extensions')}`);
+    await page.getByRole('heading', { name, exact: true }).first().waitFor();
+    assert(await link('返回 Skill 仓库').getAttribute('href') === '/extensions', '外部 returnTo 必须回落到列表');
+    results.push('外部 returnTo 不会把详情页带出站内');
+
+    await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&action=edit&returnTo=%2Fextensions`);
+    await page.getByRole('textbox', { name: 'Skill 内容' }).waitFor();
+    await page.getByRole('textbox', { name: 'Skill 内容' }).fill('未保存导航保护');
     await link('返回 Skill 仓库').click();
     await page.getByText('有尚未保存的修改，要放弃并离开吗？', { exact: true }).waitFor();
     await button('继续编辑').click();
-    assert(await editor.inputValue() === original + '\n未保存导航保护', '保留草稿');
+    assert(await page.getByRole('textbox', { name: 'Skill 内容' }).inputValue() === '未保存导航保护', '继续编辑应保留草稿');
     await link('返回 Skill 仓库').click();
     await button('放弃修改').click();
-    await page.waitForURL(current => current.pathname === '/extensions');
-    results.push('未保存编辑继续/放弃离开保护保持');
-    return { results, delayedActualDetailResponses: delayedReads, simulatedResponses: 0 };
-  } finally {
-    await page.unroute(detail, delayedDetail);
-    await cleanInstall();
-    const current = await admin.request.get(api + '/site/admin/skills/' + pack.id);
-    if (current.ok()) {
-      const deleted = await admin.request.delete(api + '/site/admin/skills/' + pack.id, { headers: adminHeaders, data: { version: (await current.json()).version } });
-      assert(deleted.ok(), '临时源包清理失败');
+    await page.waitForURL(url => url.pathname === '/extensions');
+    results.push('路径详情的未保存离开保护保持');
+
+    for (const width of [700, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(detailUrl);
+      await page.getByRole('heading', { name, exact: true }).first().waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${width}px 不应横向溢出`);
+      assert(await page.getByRole('button', { name: '编辑 Skill', exact: true }).isVisible(), `${width}px 应保留编辑入口`);
     }
-    await admin.close();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    results.push('700px/390px 路径详情布局可用且无横向溢出');
+    return { results, uuid, directory };
+  } finally {
+    await cleanup();
   }
 }

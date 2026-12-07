@@ -151,6 +151,9 @@ def create_user(db, email, name, password=None):
     db.flush()
     from app.billing.credits import ensure_account
     ensure_account(db, user.id)
+    # 只记录待初始化状态，注册事务不接触对象存储；既有账号没有这行，永不补发。
+    from app.skills.presets import note_new_account
+    note_new_account(db, user.id)
     db.flush()
     return user
 
