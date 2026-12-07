@@ -26,7 +26,7 @@ def requested(*, view, q, source, sort, direction, db):
         view: 客户端显式选择的数据来源；只有 ``oss`` 才启用直列。
         q: 搜索关键词；非空时保留原有台账搜索语义。
         source: 文件来源过滤；非空时保留原有语义。
-        sort: 排序字段；直列只支持按名称升序这一种稳定顺序。
+        sort: 排序字段；``type`` 允许客户端收齐直列页后排序，直列本身仍按键序翻页。
         direction: 排序方向。
         db: 请求内数据库会话，仅用于读取站点存储配置。
 
@@ -34,7 +34,7 @@ def requested(*, view, q, source, sort, direction, db):
         可用时返回 OSS 存储适配器，否则返回 ``None`` 表示回退到原有接口。
         未配置签名密钥时同样回退，绝不签发无法校验的游标。
     """
-    if view != "oss" or q.strip() or source or sort != "name" or direction != "asc":
+    if view != "oss" or q.strip() or source or sort not in ("name", "type") or direction != "asc":
         return None
     if _secret() is None:
         return None

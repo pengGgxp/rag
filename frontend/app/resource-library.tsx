@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronRight, Clipboard, Copy, Download, Edit3, Folder, FolderOpen, LayoutGrid, List, MoreVertical, Pencil, Plus, RefreshCw, Scissors, Trash2, Upload, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Clipboard, Copy, Download, Edit3, Folder, FolderOpen, FolderInput, LayoutGrid, Link2, List, MoreVertical, Pencil, Plus, RefreshCw, Scissors, Trash2, Upload, X } from "lucide-react";
 import { ApiError, downloadFile, request } from "./api";
 import { useAuth } from "./auth";
 import { Modal } from "./modal";
@@ -18,6 +18,10 @@ import { workspaceFileId } from "./workspace-file-link";
 import { ResourceGridSkeleton, ResourceListSkeleton } from "../features/resources/resource-skeletons";
 import { directDownload, linkResourceByPath } from "../features/resources/direct-file";
 import { advanceCursor, browseEndpoint, browseGroup, BROWSE_REFRESH_NEEDED, collectBrowseRows, continuation, countText, mergeByPath, pageMode, statusText, trackCursors, type BrowseTarget, type CursorTrack, type PageMode } from "../features/resources/direct-browse";
+import { resourceLocationHref, useResourceNavigation } from "../features/resources/resource-navigation";
+import { ResourceDestinationDialog } from "../features/resources/resource-destination-dialog";
+import { sortDirectoryListing } from "../features/resources/resource-default-sort";
+import { downloadResourceArchive } from "../features/resources/resource-archive";
 import "./resource-library.css";
 
 export type ResourceFile = { id: string; path: string; content_type: string; size_bytes: number; source: string; updated_at: string; revision?: string; availability?: "pending" | "missing" | "available" };
@@ -30,7 +34,7 @@ type FileItem = DirectResourceFile & { kind: "file"; name: string };
 type Item = FileItem | { kind: "directory"; name: string; path: string; revision?: string; updated_at?: string; size_bytes?: number; content_type?: string };
 type DeletePreview = { paths: string[]; files: number; directories: number; confirmation: string };
 type BrowseResponse = {
-  mode?: "oss"; items: (Item | ResourceFile)[]; has_more: boolean; total?: number;
+  mode?: PageMode; items: (Item | ResourceFile)[]; has_more: boolean; total?: number;
   next_cursor?: string | null; breadcrumbs?: { name: string; path: string }[];
 };
 type FileConflict = { path: string; kind: string; revision?: string; replaceable?: boolean };
@@ -47,7 +51,7 @@ function itemType(item: Item) {
 
 export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => Promise<void> }) {
   const { session } = useAuth();
-  const [items, setItems] = useState<Item[]>([]), [path, setPath] = useState(""), [query, setQuery] = useState(""), [source, setSource] = useState(""), [sort, setSort] = useState<"name" | "type" | "updated_at">("name");
+  const [items, setItems] = useState<Item[]>([]), [path, setPath] = useState(""), [query, setQuery] = useState(""), [source, setSource] = useState(""), [sort, setSort] = useState<"name" | "type" | "updated_at">("type");
   const [crumbs, setCrumbs] = useState<{ name: string; path: string }[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [view, setView] = useState<"grid" | "list">("grid"), [selected, setSelected] = useState<Set<string>>(new Set()), [menu, setMenu] = useState<{ x: number; y: number; item: Item } | null>(null);
   const [dialog, setDialog] = useState<"delete" | "edit" | null>(null), [busy, setBusyState] = useState(false);
@@ -88,6 +92,11 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
   const [newMenu, setNewMenu] = useState<HTMLElement | null>(null), [deletePreview, setDeletePreview] = useState<DeletePreview | null>(null);
   const [conflict, setConflict] = useState<{ items: FileConflict[]; choices?: Record<string, ConflictChoice>; retry: (choice: ConflictChoice, resolutions?: Record<string, ConflictChoice>) => Promise<void> } | null>(null);
   const [discard, setDiscard] = useState<false | "close" | "reload">(false), [editorError, setEditorError] = useState("");
+  const [notice, setNotice] = useState<{ text: string; destination?: string } | null>(null);
+  const [destinationPicker, setDestinationPicker] = useState<{ mode: "copy" | "cut"; paths: string[]; expected: Record<string, string>; group: string } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const activeArchive = useRef<AbortController | null>(null);
+  const activeLoad = useRef<AbortController | null>(null);
   const [editingAddress, setEditingAddress] = useState(false), [addressDraft, setAddressDraft] = useState("");
   const addressInput = useRef<HTMLInputElement>(null), addressDisplay = useRef<HTMLDivElement>(null), selectAddress = useRef(true);
   const [quota, setQuota] = useState<StorageAllowances | null>(null);
@@ -124,7 +133,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       return;
     }
     touchPress.current = null;
-    selectItem(item, event);
+    selectItem(item, selectionMode ? { ctrlKey: true, metaKey: false, shiftKey: event.shiftKey } : event);
   }
   useEffect(() => () => cancelLongPress(), []);
   const canWrite = true, scope = session?.user.id ?? "";
@@ -135,8 +144,8 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
     const id = workspaceFileId(window.location.href, window.location.origin);
     if (id) void openLinkedFile(id);
   }, [select, session?.user.id, openLinkedFile]);
-  // 普通目录浏览（无搜索、无来源、按名称升序）走 OSS 单层直列；其余组合保持原有台账语义。
-  const direct = !select && !query && !source && sort === "name";
+  // 默认排序读取 OSS 当前层完整列表；按名称浏览仍支持按原游标逐页加载。
+  const direct = !select && !query.trim() && !source && sort !== "updated_at";
   const browseTarget = (): BrowseTarget => ({ direct, path, query, source, sort, select: Boolean(select) });
   const browseKey = browseGroup(browseTarget(), scope);
   useLayoutEffect(() => {
@@ -144,17 +153,25 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
     return () => {
       activeBrowse.current = "";
       ++loadGeneration.current;
+      activeLoad.current?.abort();
       activeSelectAll.current?.abort();
+      activeArchive.current?.abort();
     };
   }, [browseKey]);
   useAdminChanges(Boolean(editor && editor.content !== editor.initialContent), busy);
-  useEffect(() => { if (!select) setPath(new URLSearchParams(window.location.search).get("path") || ""); }, [select]);
+  const pushResourceLocation = useResourceNavigation(!select, next => {
+    setPath(next.path); setQuery(next.query); setNotice(null); setMenu(null); setDestinationPicker(null); setConflict(null);
+  });
 
   async function load(signal?: AbortSignal, append = false, showSkeleton = false) {
     if (activeBrowse.current !== browseKey || (append && (loadedGeneration !== loadGeneration.current || busyRef.current || !hasMore || paginationError))) return;
     activeSelectAll.current?.abort();
+    activeLoad.current?.abort();
+    const controller = new AbortController();
+    activeLoad.current = controller;
+    const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const generation = ++loadGeneration.current;
-    const isCurrent = () => !signal?.aborted && generation === loadGeneration.current && activeBrowse.current === browseKey;
+    const isCurrent = () => !requestSignal.aborted && generation === loadGeneration.current && activeBrowse.current === browseKey;
     if (append) setLoadingMore(true);
     else if (showSkeleton) setLoading(true);
     else setRevalidating(true);
@@ -177,6 +194,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       const step = continuation(true, cursorRef.current, track.used);
       if (!step.ok) {
         browseCache.current.delete(browseKey);
+        activeLoad.current = null;
         setLoadedGeneration(generation);
         setLoadingMore(false); setPaginationError(step.reason);
         return;
@@ -187,7 +205,15 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       page = { mode: "legacy", offset: itemsRef.current.length };
     }
     try {
-      const value = await request<BrowseResponse>(browseEndpoint(target, page), { signal });
+      // 类型排序不能逐页执行，否则下一页的文件夹或类型可能出现在错误的位置。
+      const sorted = !resuming && direct && sort === "type" ? await sortDirectoryListing<Item>(target,
+        (endpoint, signal) => request<Omit<BrowseResponse, "items"> & { items: Item[] }>(endpoint, { signal }),
+        requestSignal) : null;
+      if (!isCurrent()) return;
+      const value: BrowseResponse = sorted?.mode === "oss"
+        ? { mode: "oss", items: sorted.rows, has_more: false, breadcrumbs: sorted.breadcrumbs }
+        : sorted?.mode === "legacy" ? sorted.page
+        : await request<BrowseResponse>(browseEndpoint(sort === "type" ? { ...target, direct: false } : target, page), { signal: requestSignal });
       if (isCurrent()) {
         const actual = pageMode(value);
         // 服务端在两页之间换了分页方式：旧位置对新方式无效，保留已加载内容并提示刷新。
@@ -227,11 +253,15 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
         loadedGroup.current = group;
         browseCache.current.set(browseKey, { items: nextItems, total: nextTotal, hasMore: value.has_more,
           cursor: nextCursor, mode: actual, track: cursorTrack.current, paginationError: blocked, crumbs: nextCrumbs });
-        if (!resuming) setSelected(previous => new Set([...previous].filter(itemPath => nextItems.some(row => row.path === itemPath))));
+        if (!resuming) {
+          const available = new Set(nextItems.map(row => row.path));
+          setSelected(previous => new Set([...previous].filter(itemPath => available.has(itemPath))));
+        }
         setError("");
       }
     } catch (cause) { if (isCurrent()) setError(cause instanceof Error ? cause.message : "资源加载失败，请重试"); }
     finally {
+      if (activeLoad.current === controller) activeLoad.current = null;
       if (isCurrent()) {
         setLoadedGeneration(generation);
         setLoading(false); setLoadingMore(false); setRevalidating(false);
@@ -258,6 +288,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
     pageModeRef.current = null;
     if (targetChanged) {
       setSelected(new Set());
+      setSelectionMode(false);
       anchorRef.current = null;
       if (!cached) {
         // 目标没有缓存：先清空旧目录内容，再让骨架和结果只对应当前目标。
@@ -310,8 +341,24 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       && resultsRef.current.contains(document.activeElement)) {
       resultsRef.current.focus({ preventScroll: true });
     }
+    pushResourceLocation({ path: nextPath, query: nextQuery });
     setPath(nextPath);
     setQuery(nextQuery);
+    setNotice(null); setMenu(null);
+  }
+  function updateQuery(nextQuery: string) {
+    pushResourceLocation({ path, query: nextQuery }, { replace: true });
+    setQuery(nextQuery); setNotice(null);
+  }
+  async function copyFolderAddress() {
+    try {
+      const url = new URL(resourceLocationHref(window.location.href, { path, query: "" }), window.location.origin);
+      url.searchParams.delete("file");
+      await navigator.clipboard.writeText(url.href);
+      setNotice({ text: "已复制文件夹地址" });
+    } catch {
+      setError("无法复制文件夹地址，请从浏览器地址栏复制");
+    }
   }
   function navigateAddress() {
     const destination = addressDraft.trim().replace(/\\/g, "/").replace(/^我的资源(?:\/|$)/, "").replace(/^\/+|\/+$/g, "");
@@ -382,6 +429,34 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
     const url = item.id ? `/resources/${item.id}/download` : directDownload(item.path);
     await downloadFile(url, name);
   }
+  async function downloadSelection() {
+    if (!selected.size || busyRef.current || loadedGeneration !== loadGeneration.current || loadedGroup.current !== browseKey) return;
+    const rows = items.filter(item => selected.has(item.path));
+    if (rows.length !== selected.size) return;
+    setMenu(null); setError(""); setNotice(null);
+    const controller = new AbortController();
+    activeArchive.current = controller;
+    setBusy(true);
+    const single = rows.length === 1 && rows[0].kind === "file";
+    try {
+      if (single) await downloadFrom(rows[0]);
+      else {
+        setNotice({ text: "正在准备 ZIP 下载…" });
+        await downloadResourceArchive(rows.map(item => item.path), controller.signal);
+      }
+      if (!controller.signal.aborted) setNotice({ text: "已发起下载" });
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setNotice(null);
+        setError(cause instanceof Error ? cause.message : "下载失败，请重试");
+      }
+    } finally {
+      if (activeArchive.current === controller) {
+        activeArchive.current = null;
+        setBusy(false);
+      }
+    }
+  }
   /**
    * 取单个目录的树修订号。
    *
@@ -436,7 +511,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
   }
   function createNew(kind: "directory" | "file") {
     if (busy || !canWrite) return;
-    setNewMenu(null); setQuery("");
+    setNewMenu(null); updateQuery("");
     const base = kind === "directory" ? "新建文件夹" : "新建文本文档.txt";
     let name = base, count = 2;
     while (items.some(item => item.name === name)) { name = kind === "file" ? `新建文本文档 (${count++}).txt` : `${base} (${count++})`; }
@@ -498,15 +573,28 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
     catch (cause) { const detail = cause instanceof ApiError ? cause.detail as { preview?: DeletePreview } | undefined : undefined; if (detail?.preview) setDeletePreview(detail.preview); setError(cause instanceof Error ? cause.message : "删除失败，请重试"); }
     finally { setBusy(false); }
   }
-  async function transfer(paths: string[], destination: string, mode: "copy" | "cut", expected: Record<string, string> = {}, choice = "error", resolutions: Record<string, ConflictChoice> = {}, retryCount = 0) {
+  function chooseDestination(mode: "copy" | "cut") {
+    if (!selected.size || !canWrite || busyRef.current || loadedGeneration !== loadGeneration.current || loadedGroup.current !== browseKey) return;
+    setMenu(null); setError(""); setNotice(null);
+    const expected = Object.fromEntries(items.filter(item => selected.has(item.path) && item.revision).map(item => [item.path, item.revision!]));
+    setDestinationPicker({ mode, paths: [...selected], expected, group: browseKey });
+  }
+  async function transfer(paths: string[], destination: string, mode: "copy" | "cut", expected: Record<string, string> = {}, choice = "error", resolutions: Record<string, ConflictChoice> = {}, retryCount = 0, report = false) {
     if (!canWrite || busyRef.current) return; setBusy(true); setError("");
+    let versions = expected;
     try {
       // 首次尝试补齐缺失的目录修订；冲突重试时已带服务端最新修订，不再重复核对。
-      const versions = retryCount ? expected : { ...(await expectedRevisions(paths)), ...expected };
-      await request(`/resources/operations/${mode === "copy" ? "copy" : "move"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths, destination, expected: versions, conflict: choice, resolutions, request_id: crypto.randomUUID() }) });
-      if (mode === "cut") setClipboard(null); await load(undefined, false, false);
+      if (!retryCount) versions = { ...(await expectedRevisions(paths)), ...expected };
+      const result = await request<{ targets: string[] }>(`/resources/operations/${mode === "copy" ? "copy" : "move"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths, destination, expected: versions, conflict: choice, resolutions, request_id: crypto.randomUUID() }) });
+      if (activeBrowse.current !== browseKey) return;
+      if (mode === "cut" && !report) setClipboard(null);
+      if (report) {
+        const count = result.targets.length;
+        setNotice({ text: count ? `已${mode === "copy" ? "复制" : "移动"} ${count} 项` : "所选项目已在目标文件夹", destination });
+      }
+      await load(undefined, false, false);
     }
-    catch (cause) { showConflict(cause, (next, versions, choices) => transfer(paths, destination, mode, { ...expected, ...versions }, next, { ...resolutions, ...choices }, retryCount + 1)) || setError(cause instanceof Error ? cause.message : "操作失败，请刷新后重试"); }
+    catch (cause) { if (activeBrowse.current === browseKey) showConflict(cause, (next, conflicts, choices) => transfer(paths, destination, mode, { ...versions, ...conflicts }, next, { ...resolutions, ...choices }, retryCount + 1, report)) || setError(cause instanceof Error ? cause.message : "操作失败，请刷新后重试"); }
     finally { setBusy(false); }
   }
   async function paste() { if (clipboard) await transfer(clipboard.paths, path, clipboard.mode, clipboard.expected); }
@@ -552,7 +640,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
   function closeEditor() { if (editor && editor.content !== editor.initialContent) { setDiscard("close"); return; } setDialog(null); setEditor(null); }
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (dialog || select || menu || busyRef.current || event.defaultPrevented) return;
+      if (dialog || select || menu || destinationPicker?.group === browseKey || conflict || preview || busyRef.current || event.defaultPrevented) return;
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") { event.preventDefault(); void selectAll(); }
       else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); copySelection("copy"); }
@@ -561,10 +649,10 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       else if (event.key === "Delete" && selected.size && canWrite) { event.preventDefault(); void beginDelete(); }
       else if (event.key === "F2" && selected.size === 1 && canWrite) { const item = items.find(value => selected.has(value.path)); if (item) startRename(item); }
       else if ((event.key === "Backspace" || (event.altKey && event.key === "ArrowUp")) && path) { event.preventDefault(); navigateTo(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""); }
-      else if (event.key === "Enter" && selected.size === 1) { const item = items.find(value => value.path === [...selected][0]); if (item) void open(item); }
+      else if (event.key === "Enter" && !selectionMode && selected.size === 1 && !(event.target instanceof HTMLElement && event.target.closest('button, a'))) { const item = items.find(value => selected.has(value.path)); if (item) void open(item); }
     }
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
-  }, [items, selected, path, clipboard, dialog, select, canWrite, menu, browseKey, loading, loadedGeneration, hasMore, paginationError, crumbs]);
+  }, [items, selected, path, clipboard, dialog, select, canWrite, menu, destinationPicker, conflict, preview, selectionMode, browseKey, loading, loadedGeneration, hasMore, paginationError, crumbs]);
 
   useLayoutEffect(() => {
     if (!menu) return;
@@ -588,7 +676,8 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
   }, [menu]);
 
   const grid = !select && view === "grid";
-  const search = <SearchInput className="resource-search" label="搜索资源" placeholder="搜索资源" value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery("")} />;
+  const selectionReady = selected.size > 0 && !busy && loadedGeneration === loadGeneration.current && loadedGroup.current === browseKey;
+  const search = <SearchInput className="resource-search" label="搜索资源" placeholder="搜索资源" value={query} onChange={event => updateQuery(event.target.value)} onClear={() => updateQuery("")} />;
   const sourceFilter = <FilterMenu label="来源" value={source} onChange={setSource} width={180}
     options={[{ value: "", label: "全部来源" }, ...Object.entries(sources).map(([value, label]) => ({ value, label }))]} />;
   // 新建时的待命名行是界面草稿而不是后端数据：不进入 items、不参与多选/删除/骨架。
@@ -631,6 +720,7 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
           else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); event.stopPropagation(); selectAddress.current = false; setAddressDraft(event.key); setEditingAddress(true); }
         }}>{(crumbs.length ? crumbs : [{ name: "资源库", path: "" }]).map((crumb, index, entries) => <span key={crumb.path}><button type="button" aria-current={crumb.path === path ? "location" : undefined} onClick={event => { if (event.detail > 1 || crumb.path === path) return; navigateTo(crumb.path); }}>{crumb.name}</button>{index < entries.length - 1 && <ChevronRight size={14} />}</span>)}</div>}
       </div>
+      <Tooltip content="复制文件夹地址"><button type="button" className="icon-button" aria-label="复制文件夹地址" onClick={() => void copyFolderAddress()}><Link2 size={17} /></button></Tooltip>
       {search}
     </div>}
     <div className="resource-browser-toolbar" role="group" aria-label={select ? "筛选文件" : "文件操作"}>
@@ -648,14 +738,23 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
       </>}
       <div className="resource-toolbar-tail">
         {!select && <>{sourceFilter}<FilterMenu label="排序" value={sort} onChange={value => setSort(value as typeof sort)} width={160}
-          options={[{ value: "name", label: "按名称" }, { value: "type", label: "按类型" }, { value: "updated_at", label: "按修改时间" }]} />
+          options={[{ value: "type", label: "按类型和名称" }, { value: "name", label: "按名称" }, { value: "updated_at", label: "按修改时间" }]} />
           <div className="resource-view-switch" role="group" aria-label="浏览方式">{(["grid", "list"] as const).map(mode => <Tooltip content={mode === "grid" ? "卡片" : "列表"} key={mode}><button type="button" aria-label={mode === "grid" ? "卡片" : "列表"} aria-pressed={view === mode} onClick={() => { setView(mode); try { localStorage.setItem(`resource-view:${session.user.id}`, mode); } catch {} }}>{mode === "grid" ? <LayoutGrid size={17} /> : <List size={18} />}</button></Tooltip>)}</div>
         </>}
         <Tooltip content="刷新"><button type="button" className="icon-button" aria-label="刷新资源" aria-disabled={loading || revalidating || busy} onClick={() => { if (loading || revalidating || busy) return; void load(undefined, false, false); }}><RefreshCw size={17} className={loading || revalidating ? "spin" : undefined} /></button></Tooltip>
       </div>
     </div>
     {!select && <ResourceNotice />}
-    {(select || query || source) && <div className="resource-browser-summary"><span>{select ? "选择文件" : query ? "搜索结果" : sources[source]}<small>{loading ? "正在加载" : `${countText(total, items.length)}${query ? " · 全部资源" : ""}`}</small></span>{!select && <button type="button" className="workspace-command" onClick={() => { setQuery(""); setSource(""); }}>清除筛选</button>}</div>}
+    {(select || query || source) && <div className="resource-browser-summary"><span>{select ? "选择文件" : query ? "搜索结果" : sources[source]}<small>{loading ? "正在加载" : `${countText(total, items.length)}${query ? " · 全部资源" : ""}`}</small></span>{!select && <button type="button" className="workspace-command" onClick={() => { updateQuery(""); setSource(""); }}>清除筛选</button>}</div>}
+    {!select && notice && <div className="resource-operation-notice"><span role="status">{notice.text}</span>{notice.destination !== undefined && <button type="button" className="workspace-command" onClick={() => navigateTo(notice.destination!)}>前往目标目录</button>}<button type="button" className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={16} /></button></div>}
+    {!select && (selectionMode || selected.size > 0) && <div className="resource-selection-bar" role="group" aria-label="所选项目操作">
+      <span role="status">已选中 {selected.size} 项</span>
+      {!selectionMode && <button type="button" className="workspace-command" disabled={busy} onClick={() => setSelectionMode(true)}>继续多选</button>}
+      <button type="button" className="workspace-command" disabled={!selectionReady || !canWrite} onClick={() => chooseDestination("cut")}><FolderInput size={16} />移动到…</button>
+      <button type="button" className="workspace-command" disabled={!selectionReady || !canWrite} onClick={() => chooseDestination("copy")}><Copy size={16} />复制到…</button>
+      <button type="button" className="workspace-command" disabled={!selectionReady} onClick={() => void downloadSelection()}><Download size={16} />下载</button>
+      <button type="button" className="workspace-command" disabled={busy} onClick={() => { setSelected(new Set()); setSelectionMode(false); anchorRef.current = null; }}>取消选择</button>
+    </div>}
     {(error || paginationError) && <div className="resource-browser-alert" role="alert"><span>{error || paginationError}</span><button type="button" className="secondary" disabled={busy || loading || revalidating} onClick={() => void load(undefined, false, itemsRef.current.length === 0)}>{paginationError ? "刷新" : "重试"}</button></div>}
     <section ref={resultsRef} className={`resource-browser-results ${grid ? "resource-masonry" : "resource-rows"}`} aria-label="资源内容" role="listbox" aria-multiselectable="true" aria-busy={loading || revalidating || loadingMore} tabIndex={0}>
       {!grid && !select && <div className="workspace-list-heading" aria-hidden="true"><span>名称</span><span>类型</span><span>完整路径</span><span>大小</span><span>修改时间</span><span /></div>}
@@ -665,10 +764,12 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
         const rowClass = `resource-item ${grid ? "resource-card" : "resource-row"} ${active ? "resource-item-selected" : ""} ${item.kind === "directory" ? "resource-directory" : ""}`;
         const rowHandlers = {
           onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
-            if (event.key === " " && event.target === event.currentTarget) { event.preventDefault(); selectItem(item, event); }
+            if (event.target !== event.currentTarget) return;
+            if (event.key === " ") { event.preventDefault(); selectItem(item, selectionMode ? { ctrlKey: true, metaKey: false, shiftKey: event.shiftKey } : event); }
+            if (event.key === "Enter" && !selectionMode) { event.preventDefault(); void open(item); }
           },
           onClick: (event: React.MouseEvent<HTMLElement>) => itemClick(item, event),
-          onDoubleClick: () => void open(item),
+          onDoubleClick: () => { if (!selectionMode) void open(item); },
         };
         const content = <>
           {grid && active && <span className="resource-selection-check" aria-label="已选中"><Check size={14} /></span>}
@@ -693,18 +794,28 @@ export function ResourceLibrary({ select }: { select?: (item: ResourceFile) => P
               onDrop={event => { if (item.kind === "directory") { event.preventDefault(); try { const paths: string[] = JSON.parse(event.dataTransfer.getData("application/x-rag-paths") || "[]"); if (paths.length) void transfer(paths, item.path, "cut", Object.fromEntries(items.filter(value => paths.includes(value.path) && value.revision).map(value => [value.path, value.revision!]))); } catch { setError("请选择资源后拖动"); } } }}>{content}</article>;
         })}</>}
     </section>
-    {!select && <div className="workspace-file-status"><span role="status" aria-live="polite" aria-atomic="true">{statusText(loading, total, items.length, hasMore)}</span>{selected.size > 0 && <span>已选中 {selected.size} 项</span>}{!canWrite && <span>只读</span>}{quota && <span className="workspace-file-capacity">已用 {bytes(quota.used_bytes)} / {bytes(quota.limit_bytes)}</span>}</div>}
+    {!select && <div className="workspace-file-status"><span role="status" aria-live="polite" aria-atomic="true">{statusText(loading, total, items.length, hasMore)}</span>{!canWrite && <span>只读</span>}{quota && <span className="workspace-file-capacity">已用 {bytes(quota.used_bytes)} / {bytes(quota.limit_bytes)}</span>}</div>}
     {hasMore && !paginationError && <div className="workspace-load-more"><button className="secondary" disabled={loading || loadingMore || revalidating || busy} onClick={() => void load(undefined, true)}>{loadingMore ? "正在加载…" : `继续加载（已显示 ${items.length} 项）`}</button></div>}
     {newMenu && <Modal title="新建" anchor={newMenu} restoreFocusSelector=".resource-inline-input" onClose={() => setNewMenu(null)}><div className="workspace-new-options"><button className="workspace-command" onClick={() => createNew("directory")}><Folder size={17} />文件夹</button><button className="workspace-command" onClick={() => createNew("file")}><Edit3 size={17} />文本文档</button></div></Modal>}
     {menu && <div ref={menuRef} data-workspace-menu className="workspace-context-menu" style={{ left: menu.x, top: menu.y }} role="menu" onClick={event => event.stopPropagation()}>
       <button role="menuitem" onClick={() => { setMenu(null); void open(menu.item); }}><FolderOpen size={15} />打开</button>
-      {menu.item.kind === "file" && <><button role="menuitem" disabled={!canWrite} onClick={() => { setMenu(null); void edit(menu.item); }}><Edit3 size={15} />编辑</button><button role="menuitem" onClick={() => { const file = menu.item; setMenu(null); void downloadFrom(file).catch(cause => setError(cause instanceof Error ? cause.message : "下载失败，请重试")); }}><Download size={15} />下载</button></>}
+      {query && <button role="menuitem" onClick={() => navigateTo(menu.item.path.split("/").slice(0, -1).join("/"))}><FolderOpen size={15} />打开所在文件夹</button>}
+      {menu.item.kind === "file" && selected.size === 1 && <button role="menuitem" disabled={!canWrite} onClick={() => { setMenu(null); void edit(menu.item); }}><Edit3 size={15} />编辑</button>}
+      <button role="menuitem" disabled={!selectionReady} onClick={() => void downloadSelection()}><Download size={15} />{selected.size > 1 || menu.item.kind === "directory" ? "打包下载" : "下载"}</button>
+      <button role="menuitem" disabled={!selectionReady || !canWrite} onClick={() => chooseDestination("cut")}><FolderInput size={15} />移动到…</button>
+      <button role="menuitem" disabled={!selectionReady || !canWrite} onClick={() => chooseDestination("copy")}><Copy size={15} />复制到…</button>
       <button role="menuitem" disabled={!canWrite || selected.size !== 1} onClick={() => startRename(menu.item)}><Pencil size={15} />重命名（F2）</button>
       <button role="menuitem" onClick={() => copySelection("copy")}><Copy size={15} />复制{selected.size > 1 ? ` ${selected.size} 项` : ""}</button>
       <button role="menuitem" disabled={!canWrite} onClick={() => copySelection("cut")}><Clipboard size={15} />剪切</button>
       <button role="menuitem" disabled={!canWrite} onClick={() => void beginDelete()}><Trash2 size={15} />删除{selected.size > 1 ? ` ${selected.size} 项` : ""}</button>
       <button role="menuitem" disabled={!canWrite || !!query} onClick={() => { setMenu(null); createNew("directory"); }}><Plus size={15} />新建文件夹</button>
     </div>}
+    {destinationPicker?.group === browseKey && <ResourceDestinationDialog mode={destinationPicker.mode} paths={destinationPicker.paths} initialPath={path}
+      onClose={() => setDestinationPicker(null)} onConfirm={destination => {
+        const pending = destinationPicker;
+        setDestinationPicker(null);
+        if (activeBrowse.current === pending.group) void transfer(pending.paths, destination, pending.mode, pending.expected, "error", undefined, 0, true);
+      }} />}
     {conflict && <Modal title="目标位置有同名项目" busy={busy} onClose={() => setConflict(null)}><ul className="workspace-conflict-list">{conflict.items.map(item => <li key={item.path}><span>{item.path}{item.kind === "type_mismatch" && "（文件与文件夹不能互相替换）"}</span>{conflict.items.length > 1 && <select aria-label={`处理 ${item.path}`} value={conflict.choices?.[item.path] || ""} onChange={event => setConflict({ ...conflict, choices: { ...conflict.choices, [item.path]: event.target.value as ConflictChoice } })}><option value="" disabled>选择处理方式</option><option value="keep_both">保留两份</option><option value="replace" disabled={item.replaceable === false}>{item.kind === "directory" ? "合并文件夹" : "替换"}</option></select>}</li>)}</ul><div className="modal-footer"><button autoFocus className="secondary" onClick={() => setConflict(null)}>取消</button><button className="secondary" disabled={busy} onClick={() => { const pending = conflict; setConflict(null); void pending.retry("keep_both"); }}>保留两份</button><button className="danger" disabled={busy || conflict.items.some(item => item.replaceable === false)} onClick={() => { const pending = conflict; setConflict(null); void pending.retry("replace"); }}>{conflict.items.every(item => item.kind === "directory") ? "合并文件夹" : "替换"}</button>{conflict.items.length > 1 && <button className="primary" disabled={busy || conflict.items.some(item => !conflict.choices?.[item.path])} onClick={() => { const pending = conflict; setConflict(null); void pending.retry("replace", pending.choices); }}>应用所选操作</button>}</div></Modal>}
     {dialog === "delete" && deletePreview && <Modal title="删除确认" busy={busy} onClose={() => setDialog(null)}><p>将删除 {deletePreview.files} 个文件和 {deletePreview.directories} 个文件夹，云电脑也将无法再访问这些内容。</p>{error && <p role="alert" className="extension-error">{error}</p>}<div className="modal-footer"><button autoFocus className="secondary" onClick={() => setDialog(null)}>取消</button><button className="danger" disabled={busy} onClick={() => void removeSelected()}>确认删除</button></div></Modal>}
     {dialog === "edit" && editor && <Modal title={`${canWrite ? "编辑" : "预览"} · ${editor.item.path.split("/").pop() || "文件"}`} wide busy={busy} onClose={closeEditor}><div className="workspace-editor"><p className="workspace-editor-path">{editor.item.path}</p><textarea aria-label="文件内容" autoFocus readOnly={!canWrite} disabled={busy} value={editor.content} onChange={event => setEditor({ ...editor, content: event.target.value })} />

@@ -32,6 +32,9 @@
 .resource-browser-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--danger); font-size: 13px; padding: 12px 0; }
 .resource-browser-alert > span { overflow-wrap: anywhere; }
 .resource-browser-alert button { flex-shrink: 0; }
+.resource-selection-bar, .resource-operation-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; font-size: 13px; color: var(--ink); }
+.resource-selection-bar > span, .resource-operation-notice > span { margin-inline-end: 4px; }
+.resource-operation-notice > .icon-button { display: grid; place-items: center; width: 40px; height: 40px; }
 .resource-browser-results { margin-top: 18px; }
 .resource-browser-results:focus-visible, .resource-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .resource-masonry { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; align-items: stretch; }
@@ -149,6 +152,7 @@
   .workspace-command-divider { margin: 0 3px; }
   .workspace-context-menu { width: min(260px, calc(100vw - 24px)); }
   .workspace-context-menu button { min-height: 44px; }
+  .resource-operation-notice > .icon-button { width: 44px; height: 44px; }
   .modal:has(.workspace-editor) .icon-button { width: 44px; height: 44px; }
   .modal:has(.workspace-editor) .modal-footer button { min-width: 44px; min-height: 44px; }
   .workspace-file-status { gap: 10px; }
