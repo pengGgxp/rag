@@ -257,9 +257,7 @@ def resolve_manifest(db, access, path):
                 if metadata is not None:
                     key = historical
         if metadata is None:
-            if row is not None and not row.deleted_at:
-                # 对象已消失：沿用既有语义标记删除，而不是静默返回旧详情。
-                shared_resources.refresh_current_metadata(db, access, row)
+            # 纯读路径不因对象消失写台账；删除可见性由文件层对账维护。
             raise HTTPException(404, "Skill 文件已删除")
         metadata, size = _manifest_metadata(store, key, metadata=metadata)
         if row is None or row.deleted_at:
