@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 from datetime import datetime, timezone
+from secrets import token_hex
 from uuid import UUID
 
 import pytest
@@ -23,7 +24,7 @@ from test_auth import register
 from test_cloud_computer_mount import MemoryMount
 from test_resources import access_for
 
-SIGNING_KEY = "direct-browse-test-signing-key-32-bytes"
+SIGNING_KEY = token_hex(32)
 
 
 class PagedMemoryMount(MemoryMount):
