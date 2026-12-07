@@ -8,6 +8,23 @@ from fastapi import HTTPException
 from app.identity.site_auth import reveal
 
 
+def _as_list(value):
+    """把 SDK 可能给出的单对象、单元素或列表统一成列表。
+
+    OSS/COS 的列目录结果在只有一个元素时可能返回单个模型对象而不是列表，
+    这里收敛成一种形态，避免调用方重复判断。
+
+    Args:
+        value: SDK 返回的 ``contents``/``common_prefixes`` 或 ``None``。
+
+    Returns:
+        元素列表；``None`` 返回空列表。
+    """
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
 class OssStorage:
     conditional_create = True
     def __init__(self, settings):
@@ -144,6 +161,38 @@ class OssStorage:
             if not result.is_truncated:
                 return
             token = result.next_continuation_token
+
+    def list_page(self, prefix, *, delimiter="/", token=None, max_keys=1000):
+        """单层列出一页对象与子目录前缀，只发一次 ListObjectsV2。
+
+        Args:
+            prefix: 已规范化的对象前缀，目录层级以斜杠结尾。
+            delimiter: 用来折叠子目录的分隔符，缺省按单层目录浏览。
+            token: 上一页返回的续传标记；为空表示第一页。
+            max_keys: 本次最多返回的对象数（1-1000）。
+
+        Returns:
+            含 ``objects``（键、大小、ETag、修改时间）、``directories``（子目录前缀）、
+            ``truncated`` 与 ``next_token`` 的字典；不额外发起 HEAD 请求。
+
+        Raises:
+            HTTPException: 对象存储请求失败时由 ``_request`` 统一映射为 503/409。
+        """
+        result = self._request("list_objects_v2", oss.ListObjectsV2Request(
+            bucket=self.bucket, prefix=prefix, delimiter=delimiter,
+            max_keys=max_keys, continuation_token=token))
+        contents = _as_list(result.contents)
+        common = _as_list(result.common_prefixes)
+        return {
+            "objects": [{"Key": item.key, "Size": item.size,
+                         "Type": getattr(item, "object_type", "") or getattr(item, "type", ""),
+                         "ETag": item.etag,
+                         "LastModified": item.last_modified.isoformat() if item.last_modified else None}
+                        for item in contents],
+            "directories": [item.prefix for item in common if item.prefix],
+            "truncated": bool(result.is_truncated),
+            "next_token": result.next_continuation_token if result.is_truncated else None,
+        }
 
     def incomplete_uploads(self, prefix=None):
         key_marker = upload_marker = None
