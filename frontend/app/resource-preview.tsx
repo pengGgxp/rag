@@ -6,7 +6,7 @@ import { downloadFile } from "./api";
 import { Modal } from "./modal";
 import * as Tabs from "../components/ui/tabs";
 import { Tooltip } from "../components/ui/tooltip";
-import { FileReaderSession, fileDownload, type FileReference } from "./file-preview-access";
+import { FileReaderSession, fileDownload, fileIdentity, type FileReference } from "./file-preview-access";
 import { pdfPreviewError } from "./pdf-preview-error";
 import type { ResourceFile } from "./resource-library";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from "pdfjs-dist";
@@ -14,7 +14,7 @@ import type { OfficePages } from "./office-preview";
 import "./resource-preview.css";
 
 function useFileSession(file: FileReference, scope: string, attempt: number, enabled = true) {
-  const identity = `${scope}:${file.type}:${file.id}:${attempt}`;
+  const identity = `${scope}:${fileIdentity(file)}:${attempt}`;
   const [state, setState] = useState<{ identity: string; reader: FileReaderSession | null; error: string }>({ identity, reader: null, error: "" });
   useEffect(() => {
     setState({ identity, reader: null, error: "" });
@@ -45,7 +45,7 @@ function Tool({ label, onClick, disabled, children }: { label: string; onClick: 
 
 type InlineImageProps = { file: FileReference; scope: string; onOpen: (element: HTMLElement) => void };
 export function InlineFileImage(props: InlineImageProps) {
-  return <InlineImage key={`${props.scope}:${props.file.type}:${props.file.id}`} {...props} />;
+  return <InlineImage key={`${props.scope}:${fileIdentity(props.file)}`} {...props} />;
 }
 
 function InlineImage({ file, scope, onOpen }: InlineImageProps) {
@@ -80,9 +80,11 @@ async function limited<T>(action: () => Promise<T>): Promise<T> {
   try { return await action(); } finally { active--; waiters.shift()?.(); }
 }
 
-type ThumbnailProps = { item: ResourceFile; scope: string; compact?: boolean };
+/** 缩略图只关心路径、类型与可用性：OSS 直列的文件没有台账 ID。 */
+type ThumbnailItem = { id?: string; path: string; content_type: string; availability?: ResourceFile["availability"] };
+type ThumbnailProps = { item: ThumbnailItem; scope: string; compact?: boolean };
 export function ResourceThumbnail(props: ThumbnailProps) {
-  return <Thumbnail key={`${props.scope}:${props.item.id}`} {...props} />;
+  return <Thumbnail key={`${props.scope}:${props.item.id ?? props.item.path}`} {...props} />;
 }
 
 function Thumbnail({ item, scope, compact = false }: ThumbnailProps) {
@@ -90,7 +92,11 @@ function Thumbnail({ item, scope, compact = false }: ThumbnailProps) {
   const [visible, setVisible] = useState(false), [url, setUrl] = useState(""), [ratio, setRatio] = useState(1.2);
   const image = item.content_type.startsWith("image/") && !/svg/i.test(item.content_type);
   const pdf = /\.pdf$/i.test(item.path), documentFile = /\.(pdf|docx?|pptx?)$/i.test(item.path);
-  const { reader } = useFileSession({ type: "resource", id: item.id, name: item.path }, scope, 0, visible && (image || pdf) && item.availability !== "missing");
+  // 有台账 ID 走 ID 授权；直列文件按路径授权，不伪造 ID，也不写入 UUID 登记。
+  const reference: FileReference = item.id
+    ? { type: "resource", id: item.id, name: item.path }
+    : { type: "resource-path", path: item.path, name: item.path };
+  const { reader } = useFileSession(reference, scope, 0, visible && (image || pdf) && item.availability !== "missing");
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "160px" });
     if (ref.current) observer.observe(ref.current);
@@ -211,7 +217,7 @@ type ViewerProps = {
   fileMeta?: { type: string; size: string };
 };
 export function FilePreview(props: ViewerProps) {
-  return <FileViewer key={`${props.scope}:${props.file.type}:${props.file.id}`} {...props} />;
+  return <FileViewer key={`${props.scope}:${fileIdentity(props.file)}`} {...props} />;
 }
 
 const kindLabel: Record<string, string> = {
@@ -320,6 +326,23 @@ function FileViewer({ file, scope, onClose, restoreFocusSelector, renderParsedVi
   </Modal>;
 }
 
-export function ResourcePreview({ item, ...props }: { item: ResourceFile; scope: string; onClose: () => void; restoreFocusSelector?: string }) {
-  return <FilePreview file={{ type: "resource", id: item.id, name: item.path }} {...props} />;
+/**
+ * 资源预览入口。台账文件用 ID，OSS 直列文件用路径，两者共用同一个查看器。
+ *
+ * Args:
+ *     item: 台账资源；与 ``path`` 二选一。
+ *     path: 直列条目的完整路径；没有台账 ID 时使用。
+ *     scope: 账号与工作区隔离键。
+ *     onClose: 关闭预览并归还焦点。
+ *     restoreFocusSelector: 关闭后焦点返回的选择器。
+ */
+export function ResourcePreview({ item, path, name, ...props }: {
+  item?: ResourceFile; path?: string; name?: string; scope: string; onClose: () => void; restoreFocusSelector?: string;
+}) {
+  const target = item?.path ?? path ?? "";
+  const displayName = name || target;
+  const file: FileReference = item?.id
+    ? { type: "resource", id: item.id, name: displayName }
+    : { type: "resource-path", path: target, name: displayName };
+  return <FilePreview file={file} {...props} />;
 }

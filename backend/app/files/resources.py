@@ -15,6 +15,7 @@ from app.identity.auth import Access, get_access, now
 from app.infra.db import get_db
 from app.models import ChatAttachment, WorkspaceDirectory, WorkspaceFile, WorkspaceFileVersion
 from app.files import workspace as workspace_files
+from app.files import direct_browse
 from app.files.browse_timing import BrowseTiming, timing_stage
 from app.conversations import attachments as chat_attachments
 
@@ -125,7 +126,8 @@ def _workspace_row(db, access, path: str):
 @router.get("/browse")
 def browse(response: Response, path: str = "", q: str = "", sort: str = Query("name", pattern="^(name|type|updated_at)$"),
         direction: str = Query("asc", pattern="^(asc|desc)$"), source: str = "", offset: int = Query(0, ge=0),
-        limit: int = Query(100, ge=1, le=500), db=Depends(get_db), access: Access = Depends(get_access)):
+        limit: int = Query(100, ge=1, le=500), view: str = "", cursor: str = "",
+        db=Depends(get_db), access: Access = Depends(get_access)):
     from app.files.mutations import snapshot
     from app.files.operations import workspace_lock
     # finish 必须在 with 退出之后调用，才能拿到 browse 总耗时；只有成功响应才附加计时响应头。
@@ -134,20 +136,28 @@ def browse(response: Response, path: str = "", q: str = "", sort: str = Query("n
     try:
         with timing:
             current = _path(path)
-            # 锁持有到对账与目录整理结束；计时只覆盖等待锁的过程，加锁范围与原实现一致。
-            with ExitStack() as stack:
-                with timing_stage("lock"):
-                    stack.enter_context(workspace_lock(db, access.user_id))
-                with timing_stage("reconcile"):
-                    _, directories, _ = snapshot(db, access)
-                if current and current not in directories:
-                    raise HTTPException(404, "文件夹不存在或已移动，请返回上级后重新选择")
+            store = direct_browse.requested(view=view, q=q, source=source, sort=sort,
+                direction=direction, db=db)
+            if store is not None:
+                # 纯目录浏览只读对象存储当前层：不取工作区锁、不对账、不碰文件与目录台账。
                 with timing_stage("directory"):
-                    items = _children(db, access, current, q, sort, direction, source)
-            with timing_stage("response"):
-                body = {"path": current, "parent_path": current.rsplit("/", 1)[0] if "/" in current else None,
-                    "breadcrumbs": _breadcrumbs(current), "items": items[offset:offset + limit],
-                    "offset": offset, "limit": limit, "has_more": len(items) > offset + limit, "total": len(items)}
+                    body = direct_browse.listing(store, access, current, limit=limit,
+                        cursor=cursor, breadcrumbs=_breadcrumbs)
+            else:
+                # 锁持有到对账与目录整理结束；计时只覆盖等待锁的过程，加锁范围与原实现一致。
+                with ExitStack() as stack:
+                    with timing_stage("lock"):
+                        stack.enter_context(workspace_lock(db, access.user_id))
+                    with timing_stage("reconcile"):
+                        _, directories, _ = snapshot(db, access)
+                    if current and current not in directories:
+                        raise HTTPException(404, "文件夹不存在或已移动，请返回上级后重新选择")
+                    with timing_stage("directory"):
+                        items = _children(db, access, current, q, sort, direction, source)
+                with timing_stage("response"):
+                    body = {"path": current, "parent_path": current.rsplit("/", 1)[0] if "/" in current else None,
+                        "breadcrumbs": _breadcrumbs(current), "items": items[offset:offset + limit],
+                        "offset": offset, "limit": limit, "has_more": len(items) > offset + limit, "total": len(items)}
         status_code = 200
     except HTTPException as exc:
         status_code = exc.status_code
