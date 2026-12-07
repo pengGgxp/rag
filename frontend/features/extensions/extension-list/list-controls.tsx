@@ -9,7 +9,7 @@ import { Motion, springPress } from "../../../components/ui/motion";
 import { SearchInput } from "../../../components/ui/search-input";
 import { Tooltip } from "../../../components/ui/tooltip";
 import {
-  extensionResultsState, hasExtensionFilters, statusOptions, type ExtensionFilters, type ExtensionLoadError, type ExtensionTab,
+  extensionResultsState, hasExtensionFilters, mcpStatusOptions, type ExtensionFilters, type ExtensionLoadError, type ExtensionTab,
 } from "./list-state";
 
 const searchId = (tab: ExtensionTab) => `extension-search-${tab}`;
@@ -30,7 +30,7 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
   const refreshLabel = isSkill ? "刷新 Skills" : "刷新 MCP";
   return <div className="extension-toolbar">
     <SearchInput id={searchId(tab)} className="extension-search" label={isSkill ? "搜索 Skill" : "搜索 MCP"}
-      placeholder={isSkill ? "搜索名称或用途" : "搜索名称或地址"}
+      placeholder={isSkill ? "搜索名称、用途或目录" : "搜索名称或地址"}
       value={draft ?? filters.q}
       onClear={() => { composing.current = false; setDraft(null); onFilter({ q: "" }); }}
       onCompositionStart={event => { composing.current = true; setDraft(event.currentTarget.value); }}
@@ -45,10 +45,10 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
         if (composing.current) setDraft(q);
         else onFilter({ q });
       }} />
-    <LayoutGroup>
+    {!isSkill && <LayoutGroup>
       <fieldset className="extension-filters">
-        <legend className="sr-only">{isSkill ? "安装状态" : "启停状态"}</legend>
-        {statusOptions[tab].map(({ value, label }) => <label key={value}>
+        <legend className="sr-only">启停状态</legend>
+        {mcpStatusOptions.map(({ value, label }) => <label key={value}>
           <input className="sr-only" type="radio" name={`extension-status-${tab}`}
             value={value} checked={filters.status === value} onChange={() => onFilter({ status: value })} />
           {filters.status === value && <Motion.span className="extension-filter-highlight" aria-hidden="true"
@@ -56,7 +56,7 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
           <span className="extension-filter-label">{label}</span>
         </label>)}
       </fieldset>
-    </LayoutGroup>
+    </LayoutGroup>}
     <div className="extension-refresh-group">
       <Tooltip content={refreshLabel}>
         <Motion.button id={`extension-refresh-${tab}`} className="icon-button extension-refresh" type="button" aria-label={refreshLabel}

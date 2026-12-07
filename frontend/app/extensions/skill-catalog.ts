@@ -1,25 +1,46 @@
-export type SkillSummary = { id: string; name: string | null; description: string; directory?: string; manifest_error?: string | null };
-export type CatalogSkill = { key: string; name: string; description: string; packageId?: string; installations: SkillSummary[]; needsRepair: boolean };
+/**
+ * 用户页只读取当前 `.skills/` 中的真实清单；平台目录、安装状态和可安装副本都已取消。
+ * 列表项没有 UUID，详情以清单路径打开并由接口换回真实 UUID。
+ */
+export type SkillManifest = {
+  path: string;
+  manifest_path?: string;
+  directory?: string;
+  name: string | null;
+  description: string;
+  manifest_error?: string | null;
+};
 
-export function skillCatalog(packages: SkillSummary[], installed: SkillSummary[]): CatalogSkill[] {
-  const groups = new Map<string, CatalogSkill>();
-  for (const item of packages) {
-    const key = item.name ? `name:${item.name}` : `package:${item.id}`;
-    if (!groups.has(key)) groups.set(key, { key, name: item.name || "未命名 Skill", description: item.description, packageId: item.id, installations: [], needsRepair: false });
-  }
-  for (const item of installed) {
-    const key = item.name ? `name:${item.name}` : `file:${item.id}`;
-    let entry = groups.get(key);
-    if (!entry) { entry = { key, name: item.name || item.directory?.split("/").pop() || "待修复的 Skill", description: item.description, installations: [], needsRepair: false }; groups.set(key, entry); }
-    entry.installations.push(item);
-    entry.needsRepair ||= Boolean(item.manifest_error);
-    if (entry.installations.length === 1 && item.description) entry.description = item.description;
-  }
-  return Array.from(groups.values());
+export function skillManifestPath(item: SkillManifest) {
+  return item.manifest_path || item.path || "";
 }
 
-export function filterSkills(items: CatalogSkill[], query: string, status: string) {
+export function skillDirectory(item: SkillManifest) {
+  if (item.directory) return item.directory;
+  const path = skillManifestPath(item);
+  const cut = path.lastIndexOf("/");
+  return cut > 0 ? path.slice(0, cut) : "";
+}
+
+export function skillDisplayName(item: SkillManifest) {
+  const name = item.name?.trim();
+  if (name) return name;
+  const folder = skillDirectory(item).split("/").pop() || "";
+  return folder && folder !== ".skills" ? folder : "待修复的 Skill";
+}
+
+export function skillNeedsRepair(item: SkillManifest) {
+  return Boolean(item.manifest_error);
+}
+
+export function skillKey(item: SkillManifest) {
+  return skillManifestPath(item) || `${skillDirectory(item)}/${skillDisplayName(item)}`;
+}
+
+/** 搜索名称、用途、目录和清单路径；同一目录只有一个有效清单，不再按名称合并。 */
+export function filterSkills(items: SkillManifest[], query: string) {
   const text = query.trim().toLocaleLowerCase();
-  return items.filter(item => (!status || (item.installations.length ? "installed" : "available") === status)
-    && `${item.name} ${item.description} ${item.installations.map(value => value.directory).join(" ")}`.toLocaleLowerCase().includes(text));
+  if (!text) return items;
+  return items.filter(item => `${skillDisplayName(item)} ${item.name ?? ""} ${item.description} ${skillDirectory(item)} ${skillManifestPath(item)}`
+    .toLocaleLowerCase().includes(text));
 }

@@ -8,6 +8,14 @@ from fastapi import HTTPException
 from app.identity.site_auth import reveal
 
 
+class RangeMissing(Exception):
+    """列举之后对象已消失（HTTP 404）；属正常竞态，调用方应跳过该条。"""
+
+
+class RangeChanged(Exception):
+    """``If-Match`` 前置条件失败（HTTP 412）；列举版本已过期，调用方应丢弃本轮结果。"""
+
+
 def _as_list(value):
     """把 SDK 可能给出的单对象、单元素或列表统一成列表。
 
@@ -79,6 +87,54 @@ class OssStorage:
         return self._download(oss.GetObjectRequest(bucket=self.bucket,
             key=key, range_header=f"bytes={start}-{end}"))
 
+    def get_range(self, key, start, end, *, etag=None):
+        """条件读取一段对象正文，供清单发现绑定列举版本。
+
+        热路径只走带 ``If-Match`` 的 GET，不额外 HEAD；命中条件时返回的字节
+        与 ``etag`` 对应的对象版本一致，展开读取时每个分片都携带同一 ETag，
+        因此中途被覆盖会得到 412，而不是拼出跨版本的前言。
+
+        Args:
+            key: 对象键。
+            start: 起始字节偏移（含）。
+            end: 结束字节偏移（含）。
+            etag: 列举结果中的 ETag；为空时退化为普通 Range GET。
+
+        Returns:
+            该区间正文 ``bytes``。
+
+        Raises:
+            RangeMissing: 对象已不存在（404）。
+            RangeChanged: ETag 不匹配（412）。
+            HTTPException: 其他对象存储故障统一映射为 503。
+        """
+        try:
+            result = self.sdk.get_object(oss.GetObjectRequest(bucket=self.bucket, key=key,
+                range_header=f"bytes={start}-{end}", if_match=etag))
+        except Exception as error:
+            while isinstance(error, oss.exceptions.OperationError):
+                error = error.unwrap()
+            if isinstance(error, oss.exceptions.ServiceError) and error.status_code == 404:
+                code = str(getattr(error, "code", "") or "")
+                if code and code.casefold() not in ("nosuchkey", "nosuchobject", "nosuchversion"):
+                    # 桶被删除、权限变化等 404 是故障，不是对象消失；不能装成空目录。
+                    raise HTTPException(503,
+                        "对象存储请求失败，请检查连接或权限后重试") from None
+                raise RangeMissing() from None
+            if isinstance(error, oss.exceptions.ServiceError) and error.status_code == 412:
+                raise RangeChanged() from None
+            raise HTTPException(503, "对象存储请求失败，请检查连接或权限后重试") from None
+        if result is None or result.body is None:
+            raise RangeMissing()
+        body = result.body
+        try:
+            data = body.read()
+        finally:
+            body.close()
+        if data is None:
+            raise RangeMissing()
+        return data
+
     def head(self, key):
         result = self._request("head_object", oss.HeadObjectRequest(bucket=self.bucket, key=key))
         return None if result is None else {"Content-Length": result.content_length,
@@ -148,14 +204,28 @@ class OssStorage:
         return self._presign(oss.GetObjectRequest(bucket=self.bucket, key=key,
             response_content_disposition="inline" if inline else None), seconds)
 
-    def iter_objects(self, prefix=None):
+    def iter_objects(self, prefix=None, stats=None):
+        """递归列举对象；``stats`` 给出时只累加页数与对象数，不记录键。
+
+        Args:
+            prefix: 对象键前缀；为空表示整个桶。
+            stats: 可选的计数字典；会累加 ``list_pages`` 与 ``list_objects``。
+
+        Yields:
+            含 ``Key``/``Size``/``Type``/``ETag``/``LastModified`` 的字典，
+            ``Type`` 优先取 SDK 的 ``object_type``（符号链接判断依赖它）。
+        """
         token = None
         while True:
             result = self._request("list_objects_v2", oss.ListObjectsV2Request(
                 bucket=self.bucket, max_keys=1000, continuation_token=token, prefix=prefix))
+            if stats is not None:
+                stats["list_pages"] = stats.get("list_pages", 0) + 1
             for item in result.contents or []:
+                if stats is not None:
+                    stats["list_objects"] = stats.get("list_objects", 0) + 1
                 yield {"Key": item.key, "Size": item.size,
-                    "Type": getattr(item, "type", ""),
+                    "Type": getattr(item, "object_type", "") or getattr(item, "type", ""),
                     "ETag": item.etag,
                     "LastModified": item.last_modified.isoformat() if item.last_modified else None}
             if not result.is_truncated:

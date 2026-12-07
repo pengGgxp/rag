@@ -6,7 +6,7 @@ import { useExtensionCatalog, grantWorkbench } from "./extension-catalog";
 import type { ExtensionSelection } from "./extension-data";
 import "./extensions.css";
 
-type Option = { id: string; kind: "platform" | "skill" | "mcp" | "command" | "application"; name: string; description: string };
+type Option = { id: string; kind: "skill" | "mcp" | "command" | "application"; name: string; description: string };
 export type SlashMenuHandle = { keyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean };
 
 export const ExtensionSlashMenu = forwardRef<SlashMenuHandle, {
@@ -109,7 +109,7 @@ export const ExtensionSlashMenu = forwardRef<SlashMenuHandle, {
               onMouseDown={event => event.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => void choose(item)}>
               {item.kind === "command" ? <Minimize2 size={17} /> : item.kind === "mcp" ? <Plug size={17} /> : <FileText size={17} />}
               <span className="extension-slash-copy"><strong title={item.name}>{item.name}</strong><small title={item.description}>{item.description}</small></span>
-              <span className="extension-slash-source">{item.kind === "command" ? "命令" : item.kind === "application" ? "应用" : item.kind === "platform" ? "平台 Skill" : item.kind === "skill" ? "我的 Skill" : "MCP"}</span>
+              <span className="extension-slash-source">{item.kind === "command" ? "命令" : item.kind === "application" ? "应用" : item.kind === "skill" ? "我的 Skill" : "MCP"}</span>
               {item.kind === "mcp" && effective.mcp_server_ids.includes(item.id) && <Check size={15} aria-label="已选择" />}
             </button>
           </SelectionHighlightItem>;

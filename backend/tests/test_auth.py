@@ -34,7 +34,14 @@ PASSWORD = "long-test-password-123"
 
 
 @pytest.fixture
-def accounts(monkeypatch, tmp_path):
+def legacy_skill_accounts(monkeypatch):
+    """既有账号没有预置初始化记录；专门的预置测试可覆盖本夹具。"""
+    from app.skills import presets
+    monkeypatch.setattr(presets, "note_new_account", lambda *_args: None)
+
+
+@pytest.fixture
+def accounts(monkeypatch, tmp_path, legacy_skill_accounts):
     engine = create_engine(f"sqlite:///{tmp_path / 'accounts.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     db = Session(engine)

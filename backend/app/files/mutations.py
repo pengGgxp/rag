@@ -106,8 +106,8 @@ def delete(db, access, paths, *, confirmation=None, request_id=None):
 
 
 def save_files(db, access, files, *, expected=None, request_id=None, source="resource_upload", signature=None,
-               preflight_snapshot=None):
-    """Create a package or save files, with one quota check and one journal."""
+               preflight_snapshot=None, finalize=None):
+    """批量写入文件；可选回调与文件台账、操作回执一起提交。"""
     expected = expected or {}
     from app.files.workspace import MAX_BYTES, _current_file_version, read_file
     signature = signature or ops.fingerprint(["write", source, expected,
@@ -142,7 +142,10 @@ def save_files(db, access, files, *, expected=None, request_id=None, source="res
                 row = db.get(WorkspaceFile, __import__("uuid").UUID(item["id"]))
                 row.live_etag = ops.storage(db).head(change["key"]).get("ETag")
                 result.append(read_file(row))
-            return {"items": result}
+            response = {"items": result}
+            if finalize is not None:
+                finalize(response)
+            return response
         return ops.execute(db, access, changes, update, request_id=request_id, signature=signature)
 
 

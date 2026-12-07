@@ -164,7 +164,7 @@ def test_package_above_old_upload_limit_roundtrips_in_workspace(accounts, resour
         assert hashlib.sha256(downloaded.content).digest() == hashlib.sha256(expected).digest()
 
 
-def test_large_admin_import_review_save_download_and_install(accounts, resource_store, monkeypatch, large_files):
+def test_large_admin_import_review_save_and_read(accounts, resource_store, monkeypatch, large_files):
     client, db, _ = setup_site(accounts, monkeypatch)
     data = zipped(large_files)
     assert len(data) > 25 * 1024**2
@@ -185,11 +185,5 @@ def test_large_admin_import_review_save_download_and_install(accounts, resource_
     updated = client.put(f"/site/admin/skills/{identifier}", json={**payload, "version": 1})
     assert updated.status_code == 200, updated.text[:500]
     assert updated.json()["version"] == 2
-    with zipfile.ZipFile(io.BytesIO(client.get(f"/agent/skills/platform/{identifier}/download").content)) as archive:
-        assert hashlib.sha256(archive.read("assets/data.bin")).digest() == hashlib.sha256(expected).digest()
-    installed = client.post(f"/agent/skills/platform/{identifier}/install")
-    assert installed.status_code == 201, installed.text[:500]
-    resource = next(item for item in installed.json()["items"] if item["path"].endswith("/assets/data.bin"))
-    downloaded = client.get(resource["download_url"])
-    assert downloaded.status_code == 200
-    assert hashlib.sha256(downloaded.content).digest() == hashlib.sha256(expected).digest()
+    db.expire_all()
+    assert hashlib.sha256(db.get(SiteSkill, UUID(identifier)).files[0].content).digest() == hashlib.sha256(expected).digest()

@@ -113,7 +113,7 @@ def test_skill_file_list_refreshes_external_changes_and_keeps_workspace_scope(ac
     assert other.get(f"/agent/skills/{item['id']}/files").status_code == 404
 
 
-def test_skill_catalog_indexes_only_manifests_and_reads_only_their_headers(accounts, monkeypatch, resource_store):
+def test_skill_catalog_reads_only_manifest_header_without_indexing(accounts, monkeypatch, resource_store):
     client, db, _ = setup_site(accounts, monkeypatch)
     access = access_for(client, db)
     store = shared_resources.backend(db)
@@ -124,20 +124,22 @@ def test_skill_catalog_indexes_only_manifests_and_reads_only_their_headers(accou
     resource_store[0][unrelated] = b"unrelated"
     ranged = []
     original = store.download_range
-    def read_range(key, start, end):
+    def read_range(key, start, end, **kwargs):
         ranged.append(key)
-        return original(key, start, end)
+        return original(key, start, end, **kwargs)
     monkeypatch.setattr(store, "download_range", read_range)
     catalog = client.get("/agent/skills")
     assert catalog.status_code == 200
     assert [item["name"] for item in catalog.json()] == ["external"]
     assert ranged == [manifest]
     indexed = {row.path for row in db.scalars(select(WorkspaceFile)).all()}
-    assert ".skills/external/SKILL.md" in indexed
+    assert ".skills/external/SKILL.md" not in indexed
     assert "documents/large.md" not in indexed
+    assert client.get("/agent/skills").json() == catalog.json()
+    assert ranged == [manifest]
     resource_store[0].pop(manifest)
     assert client.get("/agent/skills").json() == []
-    assert db.scalar(select(WorkspaceFile).where(WorkspaceFile.path == ".skills/external/SKILL.md")).deleted_at
+    assert db.scalar(select(WorkspaceFile).where(WorkspaceFile.path == ".skills/external/SKILL.md")) is None
 
 
 def test_skill_manifest_over_five_megabytes_can_be_imported_and_opened(accounts, monkeypatch, resource_store):
