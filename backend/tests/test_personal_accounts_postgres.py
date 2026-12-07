@@ -48,7 +48,8 @@ def legacy_database():
             with Session(connection) as db:
                 def migrate():
                     upgrade("0079_personal_account_ownership", "0080_user_resources",
-                            "0081_direct_account_ownership", "0082_knowledge_originals")
+                            "0081_direct_account_ownership", "0082_knowledge_originals",
+                            "0083_skill_preset_initializations")
                 try:
                     yield db, migrate
                 finally:
