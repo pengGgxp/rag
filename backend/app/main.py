@@ -18,6 +18,7 @@ from app.cloud_computer.runtime import router as cloud_computer_router
 from app.files.direct_file import router as direct_file_router
 from app.files.preview_access import router as file_preview_access_router
 from app.files.quotas import router as storage_billing_router
+from app.files.resource_archive import router as resource_archive_router
 from app.files.resources import router as resources_router
 from app.files.workspace import router as workspace_files_router
 from app.infra.config import get_settings
@@ -226,6 +227,7 @@ app.include_router(search_settings_router)
 app.include_router(workspace_files_router)
 app.include_router(resources_router)
 app.include_router(direct_file_router)
+app.include_router(resource_archive_router)
 app.include_router(file_preview_access_router)
 app.include_router(storage_billing_router)
 app.include_router(build_payment_router(get_db))
