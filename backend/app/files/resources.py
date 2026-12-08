@@ -163,6 +163,10 @@ def browse(response: Response, path: str = "", q: str = "", sort: str = Query("n
     try:
         with timing:
             current = _path(path)
+            if current in ("", ".skills"):
+                # 资源页也是新账号的首个工作区入口，重试此前未完成的初始化。
+                from app.skills.presets import try_ensure_presets
+                try_ensure_presets(db, access)
             store = direct_browse.requested(view=view, q=q, source=source, sort=sort,
                 direction=direction, db=db)
             if store is not None:

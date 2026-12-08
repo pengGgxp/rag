@@ -1,20 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  extensionListHref, extensionLoadFailed, extensionResultsState, filterMcp, hasExtensionFilters, mcpHref,
-  readExtensionLocation, switchExtensionTab,
+  extensionListHref, extensionLoadFailed, extensionResultsState, extensionReturnTo, filterMcp, hasExtensionFilters, mcpHref,
+  readExtensionLocation, readWorkspaceSkillSearch, skillAction, skillDetailHref, switchExtensionTab,
 } from "../../features/extensions/extension-list/list-state.ts";
 
-const skills = { tab: "skills", q: "报告", status: "installed" };
+const skills = { tab: "skills", q: "报告", status: "" };
 const initialMcp = { tab: "mcp", q: "", status: "" };
 const filteredMcp = { tab: "mcp", q: " 搜索 空格 + & % # ", status: "disabled" };
+const workspaceDetail = {
+  path: "/extensions/skills/workspace",
+  pathParam: ".skills/报告 副本/SKILL.md",
+  returnTo: "/extensions?q=报告&tab=skills",
+};
 
-test("每个页签只接受自己的状态值，默认页签是 Skills", () => {
+test("每个页签只接受自己的状态值，Skill 没有安装状态", () => {
   assert.deepEqual(readExtensionLocation(""), { tab: "skills", q: "", status: "" });
   assert.deepEqual(readExtensionLocation("tab=unknown&status=installed&q=%E6%8A%A5%E5%91%8A"), skills);
+  assert.deepEqual(readExtensionLocation("status=installed&status=available"), { tab: "skills", q: "", status: "" });
   assert.deepEqual(readExtensionLocation("tab=mcp&status=available"), initialMcp);
+  assert.deepEqual(readExtensionLocation("tab=mcp&status=disabled"), { tab: "mcp", q: "", status: "disabled" });
   assert.deepEqual(readExtensionLocation("status=enabled"), { tab: "skills", q: "", status: "" });
-  assert.equal(extensionListHref({ ...initialMcp, status: "installed" }), "/extensions?tab=mcp");
+  assert.equal(extensionListHref({ tab: "skills", q: "", status: "installed" }), "/extensions");
 });
 
 test("切到另一页签后恢复它自己的筛选，清除不会影响另一页签", () => {
@@ -26,6 +33,9 @@ test("切到另一页签后恢复它自己的筛选，清除不会影响另一�
   assert.deepEqual(backToMcp.location, filteredMcp);
   assert.deepEqual(switchExtensionTab(filteredMcp, "skills", backToMcp.memory).location,
     { tab: "skills", q: "", status: "" });
+  // Skill 页签只记住搜索词，不把旧安装状态带回来。
+  assert.deepEqual(switchExtensionTab(initialMcp, "skills", { skills: { q: "方法", status: "installed" } }).location,
+    { tab: "skills", q: "方法", status: "" });
 });
 
 test("URL 保留原始查询而不允许分隔符变成参数，新增与详情都携带同一 returnTo", () => {
@@ -40,6 +50,41 @@ test("URL 保留原始查询而不允许分隔符变成参数，新增与详情�
     assert.deepEqual([...detail.searchParams.entries()], [["returnTo", href]]);
   }
   assert.equal(extensionListHref({ tab: "skills", q: "", status: "" }), "/extensions");
+});
+
+test("Skill 详情以真实清单路径定位，读回 UUID 后使用现有接口", () => {
+  for (const action of [undefined, "edit", "delete"]) {
+    const href = skillDetailHref(workspaceDetail.pathParam, workspaceDetail.returnTo, action);
+    const url = new URL(href, "https://example.test");
+    assert.equal(url.pathname, workspaceDetail.path);
+    assert.equal(url.searchParams.get("path"), workspaceDetail.pathParam);
+    assert.equal(url.searchParams.get("returnTo"), workspaceDetail.returnTo);
+    assert.equal(url.searchParams.get("action"), action ?? null);
+    assert.deepEqual(readWorkspaceSkillSearch(url.search), {
+      path: workspaceDetail.pathParam,
+      action: action ?? null,
+      returnTo: workspaceDetail.returnTo,
+    });
+  }
+  assert.equal(skillDetailHref(".skills/.隐藏/SKILL.md", "/extensions"), "/extensions/skills/workspace?path=.skills%2F.%E9%9A%90%E8%97%8F%2FSKILL.md&returnTo=%2Fextensions");
+});
+
+test("详情 action 兼容旧 UUID 卸载链接，危险返回地址回到列表", () => {
+  assert.equal(skillAction("edit"), "edit");
+  assert.equal(skillAction("delete"), "delete");
+  assert.equal(skillAction("uninstall"), "delete");
+  assert.equal(skillAction("view"), "view");
+  assert.equal(skillAction(null), null);
+  assert.equal(skillAction("unknown"), null);
+  assert.equal(extensionReturnTo("/extensions?q=a"), "/extensions?q=a");
+  assert.equal(extensionReturnTo("/extensions"), "/extensions");
+  assert.equal(extensionReturnTo(null), "/extensions");
+  assert.equal(extensionReturnTo("https://example.test/extensions"), "/extensions");
+  assert.equal(extensionReturnTo("/extensions/../resources"), "/extensions/../resources".startsWith("/extensions?") ? "/extensions/../resources" : "/extensions");
+  assert.deepEqual(readWorkspaceSkillSearch("path=.skills%2F%E6%8A%A5%E5%91%8A%2FSKILL.md&action=uninstall"), {
+    path: ".skills/报告/SKILL.md", action: "delete", returnTo: "/extensions",
+  });
+  assert.deepEqual(readWorkspaceSkillSearch(""), { path: "", action: null, returnTo: "/extensions" });
 });
 
 test("MCP 仍可按原始地址或名称搜索，并使用真实启停值", () => {
@@ -64,7 +109,7 @@ test("加载和错误优先于空结果，区分无数据和筛选无匹配", ()
 });
 
 test("临时刷新失败保留完整快照，失权或非临时失败清掉旧数据", () => {
-  const snapshot = { own: ["installed"], packages: ["available"] };
+  const snapshot = ["installed"];
   const refreshing = { data: snapshot, loading: true, error: null };
   assert.deepEqual(extensionLoadFailed(refreshing, "temporary"), {
     data: snapshot, loading: false, error: "temporary",

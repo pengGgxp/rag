@@ -2,17 +2,15 @@
 import hashlib
 from uuid import UUID, uuid4
 import io
-import zipfile
 
 import pytest
 from sqlalchemy import select
 
 from app.files import operations as ops, shared, workspace as workspace_files
-from app.models import WorkspaceFile, WorkspaceFileOperation, WorkspaceSkillInstall
+from app.models import WorkspaceFile, WorkspaceFileOperation
 from test_resources import resource_store, access_for, upload
 from test_auth import register
 from test_shared_providers import setup_site
-from test_issue_100_skill_library import platform_skill
 
 
 def setup(accounts):
@@ -243,31 +241,6 @@ def test_scripts_binary_root_upload_and_directory_name_conflict(accounts, resour
     assert upload(client, "archive.zip", b"\x00\xff")["path"] == "archive.zip"
     assert client.post("/resources/directories", json={"path": "folder"}).status_code == 201
     assert client.post("/resources", files={"file": ("folder", b"x")}).status_code == 409
-
-
-def test_install_cross_workspace_name_only_delete_and_reinstall(accounts, monkeypatch, resource_store):
-    client, db, _ = setup_site(accounts, monkeypatch)
-    skill = platform_skill(db, UUID(client.get("/auth/me").json()["user"]["id"]))
-    second = accounts[0][1]
-    register(second, "second-install@example.com")
-    endpoint = f"/agent/skills/platform/{skill.id}/install"
-    request_id = str(uuid4())
-    first = client.post(endpoint, headers={"X-Request-ID": request_id}).json()
-    assert first["directory"].startswith(".skills/")
-    assert second.post(endpoint).status_code == 201
-    assert db.scalar(select(WorkspaceSkillInstall)) is None
-    root = next(item for item in first["items"] if item["path"].endswith("/SKILL.md"))
-    with zipfile.ZipFile(io.BytesIO(client.get(f"/agent/skills/platform/{skill.id}/download").content)) as package:
-        assert package.read("SKILL.md") == client.get(root["download_url"]).content
-        assert "name: 报告助手" in package.read("SKILL.md").decode()
-    actor = access_for(client, db)
-    text = f"---\nname: {skill.name}\n---\nchanged\n"
-    assert write(client, actor, root["path"], text, root["revision"]).status_code == 200
-    assert client.post(endpoint).json()["already_installed"]
-    assert client.delete(f"/agent/skills/{root['id']}").status_code == 204
-    assert not client.get(f"/agent/skills/platform/{skill.id}").json()["installed"]
-    assert client.post(endpoint, headers={"X-Request-ID": request_id}).status_code == 409
-    assert client.post(endpoint).status_code == 201
 
 
 def test_discovery_duplicates_damage_roots_and_context_metadata(accounts, resource_store, monkeypatch):

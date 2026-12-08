@@ -53,6 +53,10 @@ class ExtensionRuntime:
         with factory() as db:
             access = self.access = access.revalidate(db)
             from app.skills.discovery import summary
+            if message_id is not None and request_id is not None:
+                # 登录时存储不可用的新账号可在实际聊天执行时重试；上下文预览不写入。
+                from app.skills.presets import try_ensure_presets
+                try_ensure_presets(db, access)
             self.skills = summary(db, access)
             for row in db.scalars(select(MCPServer).where(MCPServer.owner_id == access.user_id,
                     MCPServer.account_id == access.user_id,

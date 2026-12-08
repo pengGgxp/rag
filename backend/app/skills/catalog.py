@@ -1,20 +1,14 @@
-"""Administrator-managed Skill packages and the read-only user catalog."""
-import io
-import mimetypes
-import re
-import zipfile
+"""保留历史 Skill 包的管理员维护入口与内置工具定义。"""
 from datetime import datetime, timezone
 from uuid import UUID
 
 import frontmatter
 from sqlalchemy.orm import joinedload
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from app.infra.db import get_db
-from app.identity.auth import get_access
 from app.models import SiteSkill, SiteSkillFile
 from app.skills.packages import decode_files, encode_files, review
 from app.skills import files as skill_files
@@ -23,7 +17,6 @@ from app.identity.site_auth import site_admin
 from app.operations.site_audit import record
 
 router = APIRouter(prefix="/site/admin/skills", tags=["site-skills"])
-catalog_router = APIRouter(prefix="/agent/skills/platform", tags=["platform-skills"])
 
 
 class SkillFileWrite(BaseModel):
@@ -191,96 +184,6 @@ def delete(identifier: UUID, payload: Version, request: Request,
            details={"version": row.version})
     db.delete(row)
     db.commit()
-
-
-def catalog_read(row, detail=False):
-    value = read(row, detail)
-    value["source"] = "platform"
-    value["installable"] = bool(row.enabled)
-    return value
-
-
-def _catalog_skill(db, identifier, *, detail=False):
-    row = db.get(SiteSkill, identifier, populate_existing=True)
-    if row is None or not row.enabled:
-        raise HTTPException(404, "Skill 不存在或已停用")
-    if detail:
-        row = db.scalars(select(SiteSkill).options(joinedload(SiteSkill.files)).where(SiteSkill.id == identifier)).unique().first()
-    return row
-
-
-@catalog_router.get("")
-def catalog(q: str = Query(default="", max_length=200), db=Depends(get_db), access=Depends(get_access)):
-    query = select(SiteSkill).where(SiteSkill.enabled.is_(True))
-    if q.strip():
-        query = query.where(SiteSkill.name.icontains(q.strip(), autoescape=True))
-    rows = db.scalars(query.order_by(SiteSkill.name, SiteSkill.id)).all()
-    from app.skills.discovery import discover
-    found = discover(db, access, refresh=True)
-    return [{**catalog_read(row), "installed": any(item["name"] == row.name for item in found),
-        "installed_directories": [item["directory"] for item in found if item["name"] == row.name]} for row in rows]
-
-
-@catalog_router.get("/{identifier}")
-def catalog_detail(identifier: UUID, db=Depends(get_db), access=Depends(get_access)):
-    row = _catalog_skill(db, identifier, detail=True)
-    from app.skills.discovery import discover
-    installed = [item["directory"] for item in discover(db, access, refresh=True) if item["name"] == row.name]
-    value = catalog_read(row, True)
-    value["installed"] = bool(installed)
-    value["installed_directory"] = installed[0] if installed else None
-    value["installed_directories"] = installed
-    return value
-
-
-@catalog_router.api_route("/{identifier}/download", methods=["GET", "HEAD"])
-def catalog_download(identifier: UUID, request: Request, db=Depends(get_db), access=Depends(get_access)):
-    row = _catalog_skill(db, identifier, detail=True)
-    from app.skills.discovery import package
-    files = package(row)
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path, content in sorted(files.items()):
-            archive.writestr(path, content)
-    if request.method == "HEAD":
-        return Response(status_code=200, headers={"content-type": "application/zip", "content-length": str(output.tell())})
-    name = re.sub(r"[^A-Za-z0-9._-]+", "-", row.name).strip("-_") or "skill"
-    return Response(content=output.getvalue(), media_type="application/zip",
-                    headers={"content-disposition": f'attachment; filename="{name}.zip"'})
-
-
-def _install_directory(row):
-    from app.skills.discovery import directory_name
-    return f".skills/{directory_name(row.name)}"
-
-
-@catalog_router.post("/{identifier}/install", status_code=201)
-def catalog_install(identifier: UUID, request: Request, db=Depends(get_db), access=Depends(get_access)):
-    from app.skills.discovery import discover, package
-    from app.files.mutations import save_files, snapshot
-    from app.files.operations import workspace_lock
-    request_id = request.headers.get("x-request-id")
-    if request_id and len(request_id) > 100:
-        raise HTTPException(422, "请求标识过长，请重新发起")
-    with workspace_lock(db, access.user_id):
-        row = _catalog_skill(db, identifier, detail=True)
-        found = [item for item in discover(db, access, refresh=True) if item["name"] == row.name]
-        if found:
-            directories = [item["directory"] for item in found]
-            return {"installed": True, "already_installed": True, "directory": directories[0],
-                "directories": directories, "items": found, "source": catalog_read(row)}
-        directory = _install_directory(row)
-        current, dirs, _ = snapshot(db, access, refresh=False)
-        if directory in current or directory in dirs:
-            raise HTTPException(409, "安装目录已有其他内容，请在工作区重命名或移走该目录后重试")
-        files = package(row)
-        result = save_files(db, access, {f"{directory}/{path}": (content,
-            mimetypes.guess_type(path)[0] or "application/octet-stream") for path, content in files.items()},
-            request_id=request_id, source="platform")
-        if not any(item["name"] == row.name for item in discover(db, access, refresh=True)):
-            raise HTTPException(409, "上次安装后的文件已被修改或移除，请重新发起安装")
-        return {"installed": True, "already_installed": False, "directory": directory,
-            **result, "source": catalog_read(row)}
 
 
 LOAD_SKILL = {"type": "function", "function": {"name": "load_skill",
