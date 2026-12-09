@@ -1094,11 +1094,14 @@ class AuditLog(Base):
 
 class SiteSkill(Base):
     __tablename__ = "site_skills"
+    __table_args__ = (UniqueConstraint("market_name_key", name="uq_site_skills_market_name_key"),)
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(64))
     description: Mapped[str] = mapped_column(Text)
     markdown: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    market_name_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    auto_install_on_signup: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     updated_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -1356,4 +1359,3 @@ class RemoteToolExecution(Base):
     status: Mapped[str] = mapped_column(String(24), default="running")
     encrypted_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-

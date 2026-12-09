@@ -16,9 +16,10 @@ import { SkillPackagePicker } from "../../extensions/skill-package-picker";
 import "../../billing.css";
 import "../platform-content.css";
 
-type Draft = Pick<Skill, "name" | "description" | "markdown" | "enabled" | "files">;
-const empty: Draft = { name: "", description: "", markdown: "", enabled: false, files: [] };
-const draftOf = ({ name, description, markdown, enabled, files }: Skill): Draft => ({ name, description, markdown, enabled, files: files ?? [] });
+type Draft = Pick<Skill, "name" | "description" | "markdown" | "enabled" | "published" | "auto_install_on_signup" | "files">;
+const empty: Draft = { name: "", description: "", markdown: "", enabled: false, published: false, auto_install_on_signup: false, files: [] };
+const draftOf = ({ name, description, markdown, enabled, published, auto_install_on_signup, files }: Skill): Draft =>
+  ({ name, description, markdown, enabled, published, auto_install_on_signup, files: files ?? [] });
 const checkedPackage = (draft: Draft, result: PackageReview) => ({ markdown: draft.markdown, files: draft.files, result });
 
 export function SkillEditor({ id }: { id?: string }) {
@@ -39,29 +40,28 @@ export function SkillEditor({ id }: { id?: string }) {
   const [packages, setPackages] = useState<SkillPackagePreview[]>([]);
   const [uploadId, setUploadId] = useState("");
   const [selectedPackages, setSelectedPackages] = useState<number[]>([]);
+  const [autoInstallPackages, setAutoInstallPackages] = useState<number[]>([]);
   const [activePackage, setActivePackage] = useState(0);
   const activePreviewPackage = packages.find(item => item.id === activePackage);
   const packageReview = checked?.markdown === form.markdown && checked?.files === form.files ? checked.result : undefined;
   const input = useRef<HTMLInputElement>(null);
   const dirty = form.name !== saved.name || form.description !== saved.description ||
-    form.markdown !== saved.markdown || form.enabled !== saved.enabled || form.files !== saved.files;
+    form.markdown !== saved.markdown || form.auto_install_on_signup !== saved.auto_install_on_signup || form.files !== saved.files;
   useAdminChanges(dirty, busy);
   function accept(value: Skill) { const draft = draftOf(value); setForm(draft); setSaved(draft); setVersion(value.version);
     if (value.review) setChecked(checkedPackage(draft, value.review)); }
   useEffect(() => { if (resource.data) accept(resource.data); }, [resource.data]);
-  async function save(enable?: boolean) {
+  async function save(publish?: boolean) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await request<PackageReview>("/site/admin/skills/review", json({ markdown: form.markdown, files: form.files }));
-      setChecked(checkedPackage(form, result));
-      if ((enable ?? form.enabled) && !result.can_enable) throw new Error("请先处理文件检查中列出的问题，再启用 Skill。");
-      const body = { ...form, enabled: enable ?? form.enabled, ...(id ? { version } : {}) };
+      const body = { ...(publish === false ? saved : form), published: id ? publish ?? saved.published : false, ...(id ? { version } : {}) };
       const value = await request<Skill>(id ? `/site/admin/skills/${id}` : "/site/admin/skills", json(body, id ? "PUT" : "POST"));
-      accept(value); setNotice("已保存"); setConflict(false);
+      accept(value); setNotice(publish === true ? "已上架" : publish === false ? "已下架，工作区中的副本不受影响" : "已保存"); setConflict(false);
       if (!id) router.replace(`/admin/skills/${value.id}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "保存失败，请重试");
-      setConflict(reason instanceof ApiError && reason.status === 409);
+      setConflict(reason instanceof ApiError && reason.status === 409 && !(reason.detail && typeof reason.detail === "object" &&
+        "code" in reason.detail && reason.detail.code === "market_name_conflict"));
     } finally { setBusy(false); }
   }
   return <>
@@ -75,6 +75,7 @@ export function SkillEditor({ id }: { id?: string }) {
         try {
           const result = await uploadSkillPackage(file, "site");
           setPackages(result.items); setUploadId(result.uploadId);
+          setAutoInstallPackages([]);
           setSelectedPackages(result.items.map(item => item.id)); setActivePackage(result.items[0]?.id ?? 0);
           setNotice(`识别到 ${result.items.length} 个 Skill，请检查正文并确认导入`);
         } catch (reason) { setError(reason instanceof Error ? reason.message : "导入失败，请重试"); }
@@ -92,10 +93,18 @@ export function SkillEditor({ id }: { id?: string }) {
         <header><strong>识别到 {packages.length} 个 Skill</strong><span>检查每个 Skill 的名称、描述和完整正文</span></header>
         <div className="skill-package-review-body">
           <SkillPackagePicker packages={packages} selected={selectedPackages} activePackage={activePackage}
-            onSelectedChange={setSelectedPackages} onActivePackageChange={setActivePackage} />
+            onSelectedChange={items => {
+              setSelectedPackages(items);
+              setAutoInstallPackages(previous => previous.filter(item => items.includes(item)));
+            }} onActivePackageChange={setActivePackage} />
           {activePreviewPackage && <article>
             <h3>{activePreviewPackage.name}</h3>
             <p>{activePreviewPackage.description}</p>
+            <label className="provider-enabled"><input type="checkbox" disabled={busy || !selectedPackages.includes(activePreviewPackage.id)}
+              checked={autoInstallPackages.includes(activePreviewPackage.id)} onChange={event => {
+                const checked = event.currentTarget.checked;
+                setAutoInstallPackages(previous => checked ? [...previous, activePreviewPackage.id] : previous.filter(id => id !== activePreviewPackage.id));
+              }} />上架后为新账号自动安装</label>
             <div className="skill-package-markdown"><ReactMarkdown skipHtml>{activePreviewPackage.markdown}</ReactMarkdown></div>
             {!!activePreviewPackage.resources.length && <details><summary>附属文件 · {activePreviewPackage.resources.length}</summary>
               <ul>{activePreviewPackage.resources.map(file => <li key={file.path}>{file.path}</li>)}</ul>
@@ -104,20 +113,20 @@ export function SkillEditor({ id }: { id?: string }) {
         </div>
         <footer><button type="button" className="secondary" disabled={busy} onClick={async () => {
           await request(`/site/admin/skills/uploads/${uploadId}`, { method: "DELETE" }).catch(() => undefined);
-          setPackages([]); setUploadId(""); setSelectedPackages([]);
+          setPackages([]); setUploadId(""); setSelectedPackages([]); setAutoInstallPackages([]);
         }}><X size={15} />取消</button>
           <button type="button" className="primary" disabled={busy || !selectedPackages.length} onClick={async () => {
             setBusy(true); setError("");
             try {
               const result = await request<{ items: { id: string; name: string }[] }>(
                 `/site/admin/skills/uploads/${uploadId}/import`,
-                json({ items: selectedPackages }),
+                json({ items: selectedPackages, auto_install_items: autoInstallPackages }),
               );
-              setNotice(`已导入 ${result.items.length} 个 Skill`);
+              setNotice(`已导入 ${result.items.length} 个未上架 Skill`);
               router.replace("/admin/skills");
             } catch (reason) { setError(reason instanceof Error ? reason.message : "导入失败，请重试"); }
             finally { setBusy(false); }
-          }}><Check size={15} />导入所选 {selectedPackages.length} 个 Skill</button>
+           }}><Check size={15} />导入所选 {selectedPackages.length} 个 Skill 为草稿</button>
         </footer>
       </section>}
       {replacing && <div className="admin-inline-confirm" role="alert"><span>导入会新建独立 Skill，当前草稿不会被修改。</span>
@@ -131,8 +140,10 @@ export function SkillEditor({ id }: { id?: string }) {
         <fieldset className="provider-form-fields" disabled={busy}>
           <div className="provider-form-grid">
             <label>名称<input required maxLength={64} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
-            <label className="provider-enabled"><input type="checkbox" checked={form.enabled} onChange={event => setForm({ ...form, enabled: event.target.checked })} />启用</label>
-            <label className="provider-form-wide">用途描述<textarea required maxLength={1024} rows={2} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
+            <span className="admin-status">{saved.published ? "已上架" : "未上架"}</span>
+            <label className="provider-form-wide">用途描述<textarea maxLength={1024} rows={2} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
+            <label className="provider-enabled"><input type="checkbox" checked={form.auto_install_on_signup}
+              onChange={event => setForm({ ...form, auto_install_on_signup: event.target.checked })} />为新账号自动安装（仅上架时）</label>
           </div>
           <Tabs.Root value={tab} onValueChange={setTab} className="skill-content">
             <Tabs.List className="skill-content-tabs" aria-label="指令内容"><Tabs.Trigger value="edit">编辑指令</Tabs.Trigger><Tabs.Trigger value="preview">预览</Tabs.Trigger><Tabs.Trigger value="files">补充资料{form.files.length ? ` (${form.files.length})` : ""}</Tabs.Trigger></Tabs.List>
@@ -162,19 +173,22 @@ export function SkillEditor({ id }: { id?: string }) {
               catch (reason) { setError(reason instanceof Error ? reason.message : "检查失败，请重试"); }
               finally { setBusy(false); }
             }}>检查文件</button>
-            {packageReview && (packageReview.can_enable ? <span role="status">文件检查通过，启用前请确认指令内容。</span>
-              : <div role="alert"><strong>以下问题需处理后才能启用</strong><ul>{packageReview.issues.map(issue => <li key={issue}>{issue}</li>)}</ul></div>)}
+            {packageReview && (packageReview.can_enable ? <span role="status">文件检查通过，上架前请确认指令内容。</span>
+              : <div role="alert"><strong>以下问题需处理后才能上架</strong><ul>{packageReview.issues.map(issue => <li key={issue}>{issue}</li>)}</ul></div>)}
           </div>
           <div className="pricing-footer"><span>{dirty ? "有未保存的修改" : ""}</span><div className="managed-actions">
-            <button className="secondary" type="submit" disabled={busy || conflict || (!!id && !dirty)}>{busy ? <Loader2 size={16} className="spin" /> : <Save size={16} />}保存</button>
-            {!form.enabled && <button className="primary" type="submit" disabled={busy || conflict} onClick={event => {
-              if (event.currentTarget.form?.reportValidity()) { event.preventDefault(); void save(true); }
-            }}>保存并启用</button>}
+            <button className={!id || saved.published ? "primary" : "secondary"} type="submit" disabled={busy || conflict || (!!id && !dirty)}>{busy ? <Loader2 size={16} className="spin" /> : <Save size={16} />}{saved.published ? "保存" : "保存草稿"}</button>
+            {id && !saved.published && <button className="primary" type="submit" disabled={busy || conflict} onClick={event => {
+              event.preventDefault();
+              if (event.currentTarget.form?.reportValidity()) void save(true);
+            }}>{dirty ? "保存并上架" : "上架"}</button>}
+            {id && saved.published && <button className="secondary" type="button" disabled={busy || conflict || dirty}
+              onClick={() => void save(false)}>下架</button>}
           </div></div>
         </fieldset>
       </form>}
       {id && !conflict && <div className="managed-delete">
-        {deleting ? <div className="admin-inline-confirm"><span>删除此 Skill？{dirty ? "当前修改将一并放弃。" : ""}</span>
+        {deleting ? <div className="admin-inline-confirm"><span>删除此 Skill？{saved.published ? "它将同时下架，已安装的工作区副本不受影响。" : ""}{dirty ? "当前修改将一并放弃。" : ""}</span>
           <button className="secondary" disabled={busy} onClick={() => setDeleting(false)}>取消</button>
           <button className="danger" disabled={busy} onClick={async () => {
             setBusy(true); setError("");

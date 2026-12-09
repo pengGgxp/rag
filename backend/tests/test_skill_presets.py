@@ -127,6 +127,39 @@ def test_existing_account_is_never_seeded(accounts, preset_store, monkeypatch):
     assert preset_store.objects == {}
 
 
+def test_market_snapshot_uses_current_published_bytes_and_skips_unpublished(accounts, preset_store):
+    from app.models import SiteSkill, SiteSkillFile
+
+    (owner, _, _), db = accounts
+    current = SiteSkill(name="Current", description="", markdown="---\nname: Current\n---\n旧正文",
+                        market_name_key="current", auto_install_on_signup=True,
+                        files=[SiteSkillFile(path="asset.bin", content=b"\x00\xff")])
+    skipped = SiteSkill(name="Skipped", description="", markdown="---\nname: Skipped\n---\n",
+                        market_name_key="skipped", auto_install_on_signup=True)
+    db.add_all([current, skipped])
+    db.commit()
+    signed = register(owner)
+    identity = UUID(signed["user"]["id"])
+    state = db.get(SkillPresetInitialization, identity)
+    assert state.receipt["market_skill_ids"] == [str(current.id), str(skipped.id)]
+    assert preset_store.objects == {}
+    assert owner.get("/agent/skills/market").status_code == 200
+    assert preset_store.objects == {}
+    current.auto_install_on_signup = False
+    current.markdown = "\ufeff---\r\nname: Current\r\n---\r\n新正文\r\n\r\n"
+    current.version += 1
+    skipped.market_name_key = None
+    db.commit()
+    listed = owner.get("/agent/skills")
+    assert listed.status_code == 200
+    assert {item["name"] for item in listed.json()} == {"Current", "资料归纳", "行动项整理"}
+    assert preset_store.objects[shared.object_key(identity, ".skills/Current/SKILL.md")] == current.markdown.encode()
+    assert preset_store.objects[shared.object_key(identity, ".skills/Current/asset.bin")] == b"\x00\xff"
+    db.refresh(state)
+    assert state.status == presets.COMPLETED
+    assert state.receipt["market_skipped"] == [{"id": str(skipped.id), "reason": "unavailable"}]
+
+
 def test_initialization_skips_existing_directory_without_overwrite(accounts, preset_store):
     (_, _, _), db = accounts
     access, user = pending_account(db)

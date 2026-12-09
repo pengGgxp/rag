@@ -33,6 +33,7 @@ from app.payments.orders import build_router as build_payment_router
 from app.search.settings import router as search_settings_router
 from app.site.settings import router as site_settings_router
 from app.site.suggestions import router as suggestions_router
+from app.skills.market import router as skill_market_router
 from app.skills.personal import router as personal_skills_router
 from app.skills.uploads import router as skill_uploads_router
 
@@ -229,6 +230,8 @@ app.include_router(file_preview_access_router)
 app.include_router(storage_billing_router)
 app.include_router(build_payment_router(get_db))
 app.include_router(conversations_router)
+# 市场路由必须先于个人的 /agent/skills/{identifier}：否则 /market 会被当成 UUID 解析到 422。
+app.include_router(skill_market_router)
 app.include_router(personal_skills_router)
 app.include_router(personal_mcp_router)
 app.include_router(suggestions_router)

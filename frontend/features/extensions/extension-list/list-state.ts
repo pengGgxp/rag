@@ -80,9 +80,11 @@ export function skillAction(value: string | null): SkillDetailAction | null {
   return null;
 }
 
-/** 详情页的返回地址只接受站内扩展页，避免被外部链接带到其他位置。 */
+export const SKILL_MARKET_PATH = "/extensions/skills/market";
+
+/** 详情页的返回地址只接受站内扩展页（含市场），避免被外部链接带到其他位置。 */
 export function extensionReturnTo(value: string | null) {
-  return value && /^\/extensions(?:\?|$)/.test(value) ? value : "/extensions";
+  return value && (value === SKILL_MARKET_PATH || /^\/extensions(?:\?|$)/.test(value)) ? value : "/extensions";
 }
 
 /** 新列表以真实清单路径定位详情；读回 UUID 后沿用现有编辑、文件与删除接口。 */
