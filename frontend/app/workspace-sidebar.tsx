@@ -1,10 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { BookOpen, BookOpenCheck, Files, MessageSquare, Puzzle } from "lucide-react";
-import { AccountButton, useAuth } from "./auth";
-import { request } from "./api";
+import { useState } from "react";
+import { BookOpen, Files, MessageSquare, Puzzle } from "lucide-react";
+import { AccountButton } from "./auth";
 import type { WorkspaceScreen } from "./workspace-types";
 import { UploadTaskEntry } from "./document-uploads";
 import { SiteAnnouncementEntry } from "./site-announcement";
@@ -36,7 +35,7 @@ const destinations = [
 /**
  * 工作台统一侧栏。
  *
- * 所有页面都渲染同一套图标导轨（品牌、产品导航、题目工作台、意见反馈与账户）；
+ * 所有页面都渲染同一套图标导轨（品牌、产品导航、意见反馈与账户）；
  * 仅当壳体声明了上下文面板时，才在导轨右侧追加面板列并挂载业务 portal 内容。
  */
 export function WorkspaceSidebar({ screen, pane, navigationTargetRef, onNavigate }: {
@@ -46,19 +45,7 @@ export function WorkspaceSidebar({ screen, pane, navigationTargetRef, onNavigate
   onNavigate: () => void;
 }) {
   const mode = screen === "knowledge" ? "catalog" : screen;
-  const { session } = useAuth();
-  const [workbenchAvailable, setWorkbenchAvailable] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
-  useEffect(() => {
-    let live = true;
-    setWorkbenchAvailable(false);
-    const refresh = () => { void request<{ available: boolean }>("/question-workbench")
-      .then(value => { if (live) setWorkbenchAvailable(value.available); })
-      .catch(() => { if (live) setWorkbenchAvailable(false); }); };
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => { live = false; window.removeEventListener("focus", refresh); };
-  }, [session.user.id]);
   return <>
     <aside className={`workspace-sidebar${pane ? "" : " workspace-sidebar-rail-only"}`}
       aria-label="工作空间导航">
@@ -78,12 +65,6 @@ export function WorkspaceSidebar({ screen, pane, navigationTargetRef, onNavigate
               </Link>
             </Tooltip>
           ))}
-          {workbenchAvailable && <Tooltip content="题目工作台" side="right">
-            <Link className="navigation-item workspace-rail-item" href="/question-workbench"
-              target="_blank" rel="noreferrer" aria-label="题目工作台" onClick={onNavigate}>
-              <BookOpenCheck size={18} />
-            </Link>
-          </Tooltip>}
         </nav>
         <div className="workspace-rail-spacer" />
         {/* 公告与上传任务固定收在图标导轨底部，与意见反馈、账户并列：

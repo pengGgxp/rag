@@ -16,8 +16,10 @@ Current public endpoints:
 ## Release contract
 
 - Production configuration is server-owned. The authoritative files are
-  `/opt/zhiku/config/app.env`, the protected question-workbench env file and
-  the generated release `.env.release`.
+  `/opt/zhiku/config/app.env` and the generated release `.env.release`. The
+  release no longer generates or mounts `.env.question-workbench`; historical
+  `QUESTION_WORKBENCH_*` keys in the server-owned `app.env` are stripped from
+  generated release files and never passed to any service.
 - GitHub Actions builds and publishes production images and assembles the
   release package. The operator starts deployment on the production server.
 - Every production service runs a `linux/amd64` image pinned by
@@ -80,7 +82,6 @@ and rollback result together.
   app.env -> config/app.env
   config/
     app.env                         # root-only application secrets, mode 600
-    .env.question-workbench         # root-only bridge secrets, mode 600
   bin/
     deploy-release
     health
@@ -123,18 +124,19 @@ consistency; changing it does not rebuild an existing Web image.
 During first takeover the release script preserves the token in the protected
 server environment so the running API and later releases use the same value.
 
-`.env.question-workbench` remains a separate protected file. The release
-process copies both protected files into each immutable release with mode
-`600`. `.env.release` contains only Compose interpolation values; it is not an
+The question workbench runs as an independent plugin (Skill + CLI), not as
+built-in RAG business, and the former old-site bridge is retired. The release
+process does not generate, copy or mount `.env.question-workbench`, and does
+not pass `QUESTION_WORKBENCH_URL`, `QUESTION_WORKBENCH_SECRET` or
+`QUESTION_WORKBENCH_API_URL` to any service. If the server-owned `app.env`
+still contains those historical keys, rendering strips them from the release
+copy and from `.env.release`; the original server file is left unchanged for
+evidence. Core health no longer probes the old site or exposes a question
+workbench status, and `health --require-question-workbench` has been removed.
+`.env.release` contains only Compose interpolation values; it is not an
 application secret file. `deploy/deployment.env.example` documents that layer,
 but the actual `.env.release` is generated from `app.env` and the release
 manifest rather than entered twice.
-
-Both API and the ordinary Worker must load `.env.question-workbench`: API
-authorizes selection, while the Worker supplies and executes the model tools.
-Release health checks compare their effective bridge configuration without
-logging values and verify connectivity from both containers. A healthy API
-alone does not verify the background conversation tool path.
 
 ## First production takeover
 
@@ -142,8 +144,8 @@ Do not treat a deployed release as a completed takeover. Follow these stages:
 
 1. Inventory the running containers, effective Compose chain, images, volumes,
    network, Nginx files, environment-file mode and current Alembic revision.
-2. Confirm both protected environment files exist. Do not seed from an empty
-   database, alternate network or newly created volume.
+2. Confirm the protected application environment exists. Do not seed from an
+   empty database, alternate network or newly created volume.
 3. Push the approved semver tag.
 4. Download the Actions artifact, upload it to the server and verify its
    checksum. Run the packaged bootstrap script to install the server entrypoints.
@@ -246,8 +248,10 @@ Before allowing the server to execute anything:
 2. Confirm the inner `SHA256SUMS` match and the extracted scripts are present.
 3. Read the current release manifest and record its version, commit, digests
    and Alembic revision.
-4. Confirm the protected application environment files exist with mode `600`
-   and that their configuration contract still matches.
+4. Confirm the protected application environment exists with mode `600` and
+   that its configuration contract still matches. Historical question-workbench
+   keys in the server-owned file are stripped from generated releases and are
+   never passed to a service.
 5. Confirm the deployment lock is not held and inspect active Worker work.
 6. Confirm the current and previous release directories and images are
    retained as rollback candidates.
@@ -275,6 +279,13 @@ never auto-downgrade. For `restore-backup-required`, stop after any failed
 release check and keep maintenance active until the verified backup is
 restored.
 
+Migration files may declare `RESTORE_BACKUP_REQUIRED = True`. The deployer
+combines that marker with the database's actual applied path and the rollback
+target's head; the result is recorded in `evidence.json` with its source. A
+first takeover that fails after a destructive migration was attempted keeps
+maintenance active and does not restart legacy producers. See
+[Question workbench](question-workbench.md) for the `0084` contract.
+
 ### Switch and health
 
 1. Stop new producers and wait for finite Worker tasks to drain.
@@ -289,8 +300,8 @@ restored.
    Nginx configuration to remove its temporary maintenance gate.
 7. Only after maintenance is clear, run the packaged health checker with the
    expected version, commit and Alembic revision. It verifies the API, Web,
-   resource library, checkout page, preview gateway, Worker heartbeat and
-   configured question-workbench bridge.
+   resource library, checkout page, preview gateway and Worker heartbeat.
+   There is no legacy question-workbench probe or result.
 8. Write release evidence, including maintenance changes, backup checksum,
    Nginx backup and the final health result.
 
@@ -323,6 +334,13 @@ immutable release directories. Historical releases created before the managed
 root were stored under `/data1/rag-releases/<release-name>` and remain useful
 as migration and rollback evidence. Do not treat every historical directory
 as a currently deployed release.
+
+Legacy question-workbench materials are retained for the same reason: the
+release-level `legacy-config/` and `legacy-running/` archives keep the old
+protected bridge file and an old compose snapshot as evidence. The repository
+template `scripts/question-workbench.compose.yml` has been deleted, but server
+originals and existing archives remain read-only evidence. Release retention
+must not delete those archives.
 
 As of 2026-11-11, the active managed release is `/opt/zhiku/releases/v0.1.0`
 at commit `d74f50e62995bb57225f0fd946f651cc5d3a2134`, with Alembic head
@@ -384,14 +402,15 @@ A release is healthy only when all applicable checks pass:
 - Resource library and checkout pages return successfully.
 - Preview gateway health is available.
 - The database Alembic revision equals the release manifest head.
-- The question-workbench bridge has matching effective API/Worker configuration
-  and is reachable from both containers when configured; otherwise the result
-  is explicitly `skipped`, not `ok`.
 - `nginx -t` passes before hot reload.
 
 Container running alone is not Worker health. A missing or expired Redis
 heartbeat fails the release. Repeated failures, 5xx responses, digest mismatch
 or Alembic mismatch also fail closed.
+
+There is no legacy question-workbench health status or flag. The old-site
+bridge has been removed; its upstream must not decide whether a core release
+is healthy. The question workbench runs as an independent plugin (Skill + CLI).
 
 ## Rollback and recovery
 
@@ -403,10 +422,13 @@ sudo /opt/zhiku/bin/maintenance status
 sudo /opt/zhiku/bin/rollback <failed-version>
 ```
 
-`rollback` switches `current` back to `previous`, pulls the previous digests,
-starts the previous Compose release and repeats health checks. Never delete the
-current or previous release directory or their images before a later release
-is verified.
+`rollback` first requires the named release to be the canonical current
+release, then switches `current` back to `previous`, pulls the previous
+digests, starts the previous Compose release and repeats health checks. The
+wrapper is refreshed from the checksum-verified package during the production
+transaction; an older installed wrapper cannot execute another release's
+Python. Never delete the current or previous release directory or their images
+before a later release is verified.
 
 Before changing `current`, rollback validates the saved previous configuration
 against the current Docker network. A network rebuild may therefore block an
@@ -423,6 +445,14 @@ For `restore-backup-required`, do not run application rollback:
 4. Check balances, ledgers, orders, documents, resource indexes and object
    references before resuming writes.
 5. Only then switch `current` to the previous release and clear maintenance.
+
+The effective policy is decided from the actual database `current -> head`
+path and the migration markers, not from the manifest alone. A release that
+applies `0084_remove_question_workbench` therefore requires a verified backup
+even when the manifest defaults to automatic rollback. An explicit
+`restore-backup-required` is never relaxed by a marker, and an unknown or
+diverged database revision fails closed. `rollback` re-reads the database
+revision and refuses while the database is not at the previous release head.
 
 Routine troubleshooting:
 

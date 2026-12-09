@@ -125,12 +125,6 @@ class UserStatus(BaseModel):
     reason_code: str = Field(default="support_review", pattern=r"^(support_review|abuse|security|resolved)$")
 
 
-class WorkbenchAccess(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool
-    version: int = Field(ge=0)
-
-
 class UserModelPolicyUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     available_models: list[UUID] = Field(max_length=100)

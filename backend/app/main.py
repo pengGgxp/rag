@@ -24,7 +24,6 @@ from app.files.workspace import router as workspace_files_router
 from app.infra.config import get_settings
 from app.infra.db import SessionLocal, get_db, init_db
 from app.integrations.personal_mcp import router as personal_mcp_router
-from app.integrations.question_workbench import router as question_workbench_router
 from app.model_catalog.shared_providers import selection_router
 from app.operations.audit_routes import router as audit_router
 from app.operations.deployment import DeploymentMaintenanceMiddleware, router as deployment_router
@@ -212,7 +211,6 @@ app.include_router(health_router)
 app.include_router(knowledge_router)
 app.include_router(auth_router)
 app.include_router(conversation_documents_router)
-app.include_router(question_workbench_router)
 app.include_router(email_auth_router)
 app.include_router(wechat_auth_router)
 app.include_router(document_uploads_router)

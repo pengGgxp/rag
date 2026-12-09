@@ -141,9 +141,6 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_site_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    question_workbench_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    question_workbench_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    legacy_resource_prefix: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -783,7 +780,6 @@ class Conversation(Base):
     skill_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     mcp_server_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     extensions_initialized: Mapped[bool] = mapped_column(default=True)
-    question_workbench: Mapped[bool] = mapped_column(default=False, server_default="false")
     next_sequence: Mapped[int] = mapped_column(Integer, default=0)
     active_request_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -836,14 +832,6 @@ class ConversationTitleTask(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-
-class QuestionWorkbenchGrant(Base):
-    __tablename__ = "question_workbench_grants"
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    account_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    enabled: Mapped[bool] = mapped_column(default=False)
-    version: Mapped[int] = mapped_column(default=1)
 
 
 class ConversationLibrary(Base):

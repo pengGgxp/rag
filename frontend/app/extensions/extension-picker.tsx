@@ -1,13 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { BookOpenCheck, ChevronRight, Loader2, Puzzle, Sparkles, Wrench } from "lucide-react";
+import { ChevronRight, Loader2, Puzzle, Sparkles, Wrench } from "lucide-react";
 import { Dialog } from "../../components/ui/dialog";
 import { Tooltip } from "../../components/ui/tooltip";
 import type { ExtensionSelection } from "./extension-data";
 import { useExtensionCatalog } from "./extension-catalog";
-import { grantWorkbench } from "./extension-catalog";
-import { request } from "../api";
 import "./extensions.css";
 
 export function ExtensionPicker({ selection, disabled, supportsTools, onChange }: {
@@ -15,7 +13,7 @@ export function ExtensionPicker({ selection, disabled, supportsTools, onChange }
   onChange: (value: ExtensionSelection) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
-  const { skills, servers, workbench, loading, error: loadError, retry } = useExtensionCatalog(open);
+  const { skills, servers, loading, error: loadError, retry } = useExtensionCatalog(open);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const anchor = useRef<HTMLButtonElement>(null);
@@ -44,25 +42,6 @@ export function ExtensionPicker({ selection, disabled, supportsTools, onChange }
         {!supportsTools && <p className="extension-picker-notice">当前模型无法使用扩展工具，选择支持工具调用的模型后即可使用。</p>}
         {loading ? <div className="extension-picker-loading"><Loader2 size={18} className="spin" aria-label="正在加载扩展" /><span>正在读取扩展…</span></div>
           : error || loadError ? <div className="extension-picker-error" role="alert"><p>{error || loadError}</p><button type="button" className="secondary" onClick={() => { setError(""); retry(); }}>重试</button></div> : <>
-          {workbench?.available && <section className="extension-picker-section">
-            <div className="extension-picker-section-title">
-              <h3>题目工作台</h3>
-              {workbench.enabled && <button className="text-button" disabled={saving} onClick={() => {
-                if (!window.confirm("撤销后，所有会话都不能继续调用题目工作台。确定撤销？")) return;
-                setSaving(true); void request("/question-workbench/grant", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: false, version: workbench.version }) })
-                  .then(() => onChange({ ...effective, question_workbench: false })).then(retry).catch(e => setError(e.message)).finally(() => setSaving(false));
-              }}>撤销授权</button>}
-            </div>
-            <label className="extension-check extension-picker-item">
-              <span className="extension-picker-item-icon"><BookOpenCheck size={15} /></span>
-              <span className="extension-picker-item-copy">保存题目与组卷导出</span>
-              <input type="checkbox" disabled={saving || !supportsTools} checked={!!effective.question_workbench}
-                onChange={event => { const checked = event.target.checked; setSaving(true); setError(""); void (async () => {
-                  if (checked && !await grantWorkbench(workbench)) return;
-                  await onChange({ ...effective, question_workbench: checked }); retry();
-                })().catch(e => setError(e.message)).finally(() => setSaving(false)); }} />
-            </label>
-          </section>}
           <section className="extension-picker-section">
             <div className="extension-picker-section-title">
               <h3>我的 Skill</h3>

@@ -47,7 +47,6 @@
 ├─ Skill 管理、意见反馈
 
 工具与附属（不在主导航）
-├─ 题目工作台（管理员开启后出现）
 ├─ 云电脑预览（独立窗口）
 └─ 充值收银台
 ```
@@ -68,7 +67,6 @@
 /settings/storage          存储与下载
 /settings/audit            操作记录
 /admin/*                   站点后台
-/question-workbench        题目工作台
 /previews/{id}             云电脑预览
 /payments/checkout         充值收银台
 ```

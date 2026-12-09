@@ -9,6 +9,7 @@ from sqlalchemy import select
 from .context_windows import decrypt_items
 from app.integrations.mcp_client import decrypt_headers
 from ..models import AgentToolExecution, KnowledgeBaseStatus, WorkspaceFile, WorkspaceFileVersion
+from .retired_tools import HISTORY_TOOL_NAMES
 from .tool_result_reads import authorize, metadata
 
 PAGE_SIZE = 4000
@@ -28,6 +29,9 @@ def receipt_projection(db, access, conversation_id, request_id, execution_id, of
     row = db.get(AgentToolExecution, execution_id)
     if row is None or row.request_id != request_id or row.conversation_id != conversation_id:
         raise HTTPException(404, "操作详情不存在")
+    if row.name in HISTORY_TOOL_NAMES:
+        # 题库工具已从对话运行时移除，历史详情不再具备可核对的运行时授权。
+        raise HTTPException(403, "题目工作台工具已停用，历史操作详情不能读取")
     if not row.encrypted_result:
         return {"text": "", "missing": True, "truncated": False, "redacted": False, "next_offset": None}
     message = decrypt_items(row.encrypted_result)[0]["message"]

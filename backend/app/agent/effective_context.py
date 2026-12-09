@@ -10,6 +10,7 @@ from .context_windows import ContextWindowError, WindowStore, groups, make_item,
 from .conversation_context import (
     HISTORY_TOOL, SUMMARY_INSTRUCTION, SUMMARY_PREFIX, estimate_input, estimate_request, input_budget,
 )
+from .retired_tools import HISTORY_TOOL_NAMES, retired_message
 from ..model_runtime.client import LLMConfigurationError, LLMProviderError, LLMContextCapacityError
 
 
@@ -21,6 +22,7 @@ class ContextManager:
         self.manual, self.skill_versions = manual, skill_versions
         self.store = WindowStore(access, conversation_id, config)
         self.items, self.messages = [], []
+        self.retired_results = {}
         self.window_id, self.revision, self.attempted_revision = None, 0, None
         self.checkpoint_id = None
         self.did_compact, self.attempt = False, 0
@@ -38,7 +40,9 @@ class ContextManager:
         complete, _ = groups(items)
         # Pending calls are normalized in start, after the new request owns the
         # generation slot. Previewing context must not replay or finalize them.
-        return project([i for group in complete for i in group], self.config)
+        replacements = {item["id"]: visible for item, _, visible, _, _ in self.result_projections(db)}
+        return project([{**item, "message": replacements.get(item["id"], item["message"])}
+                        for group in complete for item in group], self.config)
 
     def start(self, system, query=None):
         _, pending = groups(self.items)
@@ -113,27 +117,58 @@ class ContextManager:
     def output_budget(self, calls=1):
         return max(300, min(4000, (input_budget(self.config) or 24000) // 4 // max(1, calls)))
 
-    def result_projections(self):
-        from .tools import bounded_message
+    def result_projections(self, db=None):
         complete, pending = groups(self.items)
         for group in [*complete, *([pending] if pending else [])]:
             model = group[0]
             for item in group[1:]:
                 if item["message"].get("role") == "tool":
                     identifier = uuid5(UUID(model["id"]), item["message"]["tool_call_id"])
-                    visible = bounded_message(item["message"], identifier, self.output_budget(len(model["pair_ids"])))
-                    yield item, identifier, visible, UUID(model["id"])
+                    visible, retired = self.visible_result(item["message"], identifier,
+                        len(model["pair_ids"]), db)
+                    yield item, identifier, visible, UUID(model["id"]), retired
+
+    def visible_result(self, message, identifier, calls, db=None):
+        """生成模型可见的工具观察，已退役工具的历史正文不再回投。
+
+        Args:
+            message: 窗口中的工具消息。
+            identifier: 该工具调用的持久执行 ID。
+            calls: 同一模型消息里的工具调用数量，用于均分输出预算。
+            db: 可选的数据库会话；省略时仅在需要追溯来源链时按需打开。
+
+        Returns:
+            （可见消息, 是否为退役工具的失败关闭替换）。
+        """
+        from .tools import bounded_message
+        name = message.get("name") or ""
+        if name in HISTORY_TOOL_NAMES or (name == "read_tool_result"
+                and self._retired_origin(identifier, message, db)):
+            return retired_message(message), True
+        return bounded_message(message, identifier, self.output_budget(calls)), False
+
+    def _retired_origin(self, identifier, message, db=None):
+        if identifier not in self.retired_results:
+            from .tool_result_reads import retired_origin
+            if db is not None:
+                self.retired_results[identifier] = retired_origin(db, self.conversation_id, message, identifier)
+            else:
+                with self.factory() as session:
+                    self.retired_results[identifier] = retired_origin(
+                        session, self.conversation_id, message, identifier)
+        return self.retired_results[identifier]
 
     def bounded_items(self):
-        replacements = {item["id"]: visible for item, _, visible, _ in self.result_projections()}
+        replacements = {item["id"]: visible for item, _, visible, _, _ in self.result_projections()}
         return [{**item, "message": replacements.get(item["id"], item["message"])} for item in self.items]
 
     def archive_large_results(self):
         """Give legacy oversized observations the same readable receipt as new calls."""
         from .context_windows import encrypt_items
         from ..models import AgentToolExecution
-        oversized = [(item, identifier, model_id) for item, identifier, visible, model_id in self.result_projections()
-            if visible != item["message"]]
+        # 已退役工具的正文连归档都不能落成新记录，否则重启后仍可被读回。
+        oversized = [(item, identifier, model_id) for item, identifier, visible, model_id, retired
+            in self.result_projections() if visible != item["message"] and not retired]
         if not oversized:
             return
         with self.factory() as db:
@@ -194,10 +229,15 @@ class ContextManager:
         recovered, plan = [], None
         for call in missing:
             identifier = uuid5(UUID(model["id"]), call["id"])
+            name = call["function"]["name"]
             with self.factory() as db:
                 self.store.lock(db, self.request_id)
                 row = db.get(AgentToolExecution, identifier)
-                if row and row.encrypted_result:
+                if name in HISTORY_TOOL_NAMES or (row is not None and row.name in HISTORY_TOOL_NAMES):
+                    # 已退役工具不能借断点恢复把已保存的正文重新回投；数据库原始
+                    # 记录保持不变，只关闭协议配对所需的回执。
+                    message = retired_message({"role": "tool", "tool_call_id": call["id"], "name": name})
+                elif row and row.encrypted_result:
                     message = decrypt_items(row.encrypted_result)[0]["message"]
                 else:
                     result = self._business_receipt(db, model, call)
@@ -266,8 +306,9 @@ class ContextManager:
                     return ({"error": file_result["error"], "status_code": file_result.get("status_code")}
                         if file_result.get("error") else file_result.get("value") or result)
                 return result
-        from app.integrations.question_workbench import LABELS as WORKBENCH_NAMES
-        if name.startswith("mcp_") or name in WORKBENCH_NAMES:
+        # 仅恢复 MCP 回执。题库工具已从对话运行时移除，历史未完成的题库调用
+        # 保持“结果尚未确认”的 fail-closed 语义，不能借此重新读取旧正文。
+        if name.startswith("mcp_"):
             try:
                 args = json.loads(call["function"]["arguments"])
             except (TypeError, ValueError):

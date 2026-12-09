@@ -200,7 +200,6 @@ async def generate(factory, conversation_id, message_id, request_id, access, hol
             conversation.skill_ids if conversation.extensions_initialized else [],
             conversation.mcp_server_ids if conversation.extensions_initialized else [],
             message_id, request_id,
-            conversation.question_workbench,
             provider_config,
         )
         if not provider_config.thinking.supports_tools:

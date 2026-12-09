@@ -61,16 +61,10 @@ def create(payload: ConversationCreate, request: Request,
         skill_ids, server_ids = extension_defaults(db, access)
         payload.skill_ids, payload.mcp_server_ids = list(map(UUID, skill_ids)), list(map(UUID, server_ids))
     validate_selection(db, access, payload.skill_ids, payload.mcp_server_ids)
-    if payload.question_workbench:
-        from app.integrations.question_workbench import status as workbench_status
-        workbench = workbench_status(db, access)
-        if not (workbench["available"] and workbench["enabled"]):
-            raise HTTPException(403, "请先授权题目工作台")
     conversation = Conversation(
         title=payload.title, title_source="temporary" if payload.title == "新对话" else "manual",
         owner_id=access.user_id, account_id=access.user_id, extensions_initialized=True,
         skill_ids=list(dict.fromkeys(map(str, payload.skill_ids))),
-        question_workbench=payload.question_workbench,
         mcp_server_ids=list(dict.fromkeys(map(str, payload.mcp_server_ids))),
     )
     db.add(conversation)
@@ -176,12 +170,6 @@ def extensions(conversation_id: UUID, payload: ExtensionSelection,
     validate_selection(db, access, payload.skill_ids, payload.mcp_server_ids)
     conversation.skill_ids = list(dict.fromkeys(map(str, payload.skill_ids)))
     conversation.mcp_server_ids = list(dict.fromkeys(map(str, payload.mcp_server_ids)))
-    if payload.question_workbench:
-        from app.integrations.question_workbench import status as workbench_status
-        workbench = workbench_status(db, access)
-        if not (workbench["available"] and workbench["enabled"]):
-            raise HTTPException(403, "请先授权题目工作台")
-    conversation.question_workbench = payload.question_workbench
     conversation.extensions_initialized = True
     db.commit()
     return conversation_read(conversation)
@@ -348,7 +336,7 @@ def context(conversation_id: UUID, provider_id: UUID, thinking_option_id: str | 
     runtime = ExtensionRuntime(factory, access,
         conversation.skill_ids if conversation.extensions_initialized else [],
         conversation.mcp_server_ids if conversation.extensions_initialized else [],
-        question_workbench=conversation.question_workbench, provider_config=config)
+        provider_config=config)
     if not config.thinking.supports_tools:
         runtime.skills, runtime.tools = [], []
     manager = ContextManager(factory, access, conversation_id, config, None, None, None,
@@ -395,7 +383,7 @@ def compact(conversation_id: UUID, payload: ContextRequest,
     runtime = ExtensionRuntime(factory, access,
         conversation.skill_ids if conversation.extensions_initialized else [],
         conversation.mcp_server_ids if conversation.extensions_initialized else [],
-        question_workbench=conversation.question_workbench, provider_config=config)
+        provider_config=config)
     manager = ContextManager(factory, access, conversation_id, config, None, None, payload.request_id, manual=True,
         skill_versions=runtime.versions if config.thinking.supports_tools else [])
     history = manager.history(db, conversation)

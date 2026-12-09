@@ -8,10 +8,29 @@ from pathlib import Path
 
 import yaml
 
-from deploy.validate_config import APP_KEYS, audit_server_env, validate
+from deploy.validate_config import (
+    APP_KEYS,
+    LEGACY_APP_KEYS,
+    audit_server_env,
+    validate,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def protected_app_env() -> str:
+    """构造可用于审计的完整 app.env，不含题库桥接键。"""
+    values = (ROOT / "app.env.example").read_text(encoding="utf-8")
+    return (
+        values
+        .replace("AUTH_SECRET_KEY=\n", "AUTH_SECRET_KEY=" + "a" * 40 + "\n")
+        .replace(
+            "SITE_CONFIG_ENCRYPTION_KEY=\n",
+            "SITE_CONFIG_ENCRYPTION_KEY=" + "b" * 40 + "\n",
+        )
+        .replace("MCP_CREDENTIAL_KEY=\n", "MCP_CREDENTIAL_KEY=" + "c" * 40 + "\n")
+    )
 
 
 class ContractTests(unittest.TestCase):
@@ -47,6 +66,40 @@ class ContractTests(unittest.TestCase):
         }
         self.assertEqual(APP_KEYS, fields)
 
+    def test_removed_workbench_keys_are_only_legacy_migration_keys(self):
+        """已删除的三个题库键不得回到目录，也不得成为必需配置。"""
+        for key in (
+            "QUESTION_WORKBENCH_URL",
+            "QUESTION_WORKBENCH_SECRET",
+            "QUESTION_WORKBENCH_API_URL",
+        ):
+            with self.subTest(key=key):
+                self.assertNotIn(key, APP_KEYS)
+                self.assertIn(key, LEGACY_APP_KEYS)
+        with tempfile.TemporaryDirectory() as tmp:
+            app_env = Path(tmp) / "app.env"
+            app_env.write_text(
+                (ROOT / "app.env.example").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            validate(
+                ROOT / "compose.production.yml",
+                app_env,
+                ROOT / "deployment.env.example",
+            )
+            # 旧文件残留该键时只作为迁移/剥离提示，不再算未知键。
+            app_env.write_text(
+                app_env.read_text(encoding="utf-8")
+                + "QUESTION_WORKBENCH_API_URL=http://question-workbench-api:8100\n",
+                encoding="utf-8",
+            )
+            report = audit_server_env(app_env)
+            self.assertEqual(report["unknown"], [])
+            self.assertEqual(
+                report["legacy_workbench_in_app"],
+                ["QUESTION_WORKBENCH_API_URL"],
+            )
+
     def test_template_covers_optional_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             app_env = Path(tmp) / "app.env"
@@ -75,18 +128,186 @@ class ContractTests(unittest.TestCase):
             ["--concurrency=5", "--max-tasks-per-child=20"],
         )
 
-    def test_chat_services_require_the_protected_workbench_environment(self):
-        for service in ("api", "worker"):
-            with self.subTest(service=service), tempfile.TemporaryDirectory() as tmp:
-                compose = yaml.safe_load((ROOT / "compose.production.yml").read_text(encoding="utf-8"))
-                compose["services"][service]["env_file"] = [
-                    entry for entry in compose["services"][service]["env_file"]
-                    if entry["path"] != ".env.question-workbench"
-                ]
-                target = Path(tmp) / "compose.yml"
-                target.write_text(yaml.safe_dump(compose), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, service + ": protected question workbench"):
-                    validate(target, ROOT / "app.env.example", ROOT / "deployment.env.example")
+    def test_no_service_may_mount_the_legacy_workbench_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compose = yaml.safe_load(
+                (ROOT / "compose.production.yml").read_text(encoding="utf-8")
+            )
+            target = Path(tmp) / "compose.yml"
+            mounts = (
+                {"path": ".env.question-workbench", "required": False},
+                {"path": "./config/.env.question-workbench", "required": False},
+                {"path": "/opt/zhiku/config/.env.question-workbench"},
+                "/etc/zhiku/.env.question-workbench",
+            )
+            for service in ("api", "worker", "preview"):
+                for mount in mounts:
+                    with self.subTest(service=service, mount=mount):
+                        mutated = yaml.safe_load(
+                            (ROOT / "compose.production.yml").read_text(
+                                encoding="utf-8"
+                            )
+                        )
+                        mutated["services"][service]["env_file"].append(mount)
+                        target.write_text(
+                            yaml.safe_dump(mutated), encoding="utf-8"
+                        )
+                        with self.assertRaisesRegex(
+                            ValueError, "legacy question workbench env file"
+                        ):
+                            validate(
+                                target, ROOT / "app.env.example",
+                                ROOT / "deployment.env.example",
+                            )
+
+    def test_legacy_workbench_key_in_environment_list_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compose = yaml.safe_load(
+                (ROOT / "compose.production.yml").read_text(encoding="utf-8")
+            )
+            compose["services"]["worker"]["environment"] = [
+                "SAFE_SETTING=1",
+                "QUESTION_WORKBENCH_SECRET=" + "s" * 40,
+            ]
+            target = Path(tmp) / "compose.yml"
+            target.write_text(yaml.safe_dump(compose), encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "worker: legacy question workbench settings must not be passed"
+            ):
+                validate(
+                    target, ROOT / "app.env.example",
+                    ROOT / "deployment.env.example",
+                )
+
+    def test_legacy_workbench_api_url_must_not_be_passed_to_any_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compose = yaml.safe_load(
+                (ROOT / "compose.production.yml").read_text(encoding="utf-8")
+            )
+            compose["services"]["worker"]["environment"][
+                "QUESTION_WORKBENCH_API_URL"
+            ] = "http://question-workbench-api:8100"
+            target = Path(tmp) / "compose.yml"
+            target.write_text(yaml.safe_dump(compose), encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "worker: legacy question workbench settings must not be passed"
+            ):
+                validate(
+                    target, ROOT / "app.env.example",
+                    ROOT / "deployment.env.example",
+                )
+
+    def test_legacy_workbench_api_url_must_not_reach_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compose = yaml.safe_load(
+                (ROOT / "compose.production.yml").read_text(encoding="utf-8")
+            )
+            compose["services"]["api"]["environment"][
+                "QUESTION_WORKBENCH_API_URL"
+            ] = "http://question-workbench-api:8100"
+            target = Path(tmp) / "compose.yml"
+            target.write_text(yaml.safe_dump(compose), encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "api: legacy question workbench settings must not be passed"
+            ):
+                    validate(
+                        target, ROOT / "app.env.example",
+                        ROOT / "deployment.env.example",
+                    )
+
+    def test_active_workbench_settings_must_not_reach_any_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compose = yaml.safe_load(
+                (ROOT / "compose.production.yml").read_text(encoding="utf-8")
+            )
+            compose["services"]["worker"]["environment"][
+                "QUESTION_WORKBENCH_SECRET"
+            ] = "s" * 40
+            target = Path(tmp) / "compose.yml"
+            target.write_text(yaml.safe_dump(compose), encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "legacy question workbench settings must not be passed"
+            ):
+                validate(
+                    target, ROOT / "app.env.example",
+                    ROOT / "deployment.env.example",
+                )
+
+    def test_workbench_selectors_are_not_required_in_the_app_template(self):
+        template = (ROOT / "app.env.example").read_text(encoding="utf-8")
+        template_keys = {
+            line.split("=", 1)[0].strip()
+            for line in template.splitlines()
+            if "=" in line and not line.lstrip().startswith("#")
+        }
+        for key in (
+            "QUESTION_WORKBENCH_URL",
+            "QUESTION_WORKBENCH_API_URL",
+            "QUESTION_WORKBENCH_SECRET",
+        ):
+            self.assertNotIn(key, template_keys)
+        # 未配置题库的服务器仍能通过核心配置校验。
+        validate(
+            ROOT / "compose.production.yml",
+            ROOT / "app.env.example",
+            ROOT / "deployment.env.example",
+        )
+
+    def test_legacy_workbench_selectors_in_app_template_remain_acceptable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            template = Path(tmp) / "app.env"
+            template.write_text(
+                (ROOT / "app.env.example").read_text(encoding="utf-8")
+                + "QUESTION_WORKBENCH_URL=https://q.example.test\n"
+                + "QUESTION_WORKBENCH_API_URL=http://question-workbench-api:8100\n",
+                encoding="utf-8",
+            )
+            validate(
+                ROOT / "compose.production.yml",
+                template,
+                ROOT / "deployment.env.example",
+            )
+
+    def test_audit_accepts_an_app_env_without_workbench_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_env = Path(tmp) / "app.env"
+            app_env.write_text(protected_app_env(), encoding="utf-8")
+            report = audit_server_env(app_env)
+            self.assertEqual(report["missing_required"], [])
+            self.assertEqual(report["empty_required"], [])
+            self.assertEqual(report["legacy_workbench_in_app"], [])
+            self.assertNotIn(
+                "QUESTION_WORKBENCH_URL", report["missing_optional"]
+            )
+            result = subprocess.run(
+                [
+                    sys.executable, str(ROOT / "validate_config.py"),
+                    "--audit-app-env", str(app_env),
+                ],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_audit_reports_legacy_workbench_keys_without_failing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_env = Path(tmp) / "app.env"
+            app_env.write_text(
+                protected_app_env()
+                + "QUESTION_WORKBENCH_URL=https://q.example.test\n"
+                + "QUESTION_WORKBENCH_SECRET=" + "s" * 40 + "\n"
+                + "QUESTION_WORKBENCH_API_URL=http://question-workbench-api:8100\n",
+                encoding="utf-8",
+            )
+            report = audit_server_env(app_env)
+            self.assertEqual(
+                report["legacy_workbench_in_app"],
+                [
+                    "QUESTION_WORKBENCH_API_URL",
+                    "QUESTION_WORKBENCH_SECRET",
+                    "QUESTION_WORKBENCH_URL",
+                ],
+            )
+            self.assertEqual(report["unknown"], [])
 
     def test_repository_compose_is_not_production_contract(self):
         with self.assertRaises(ValueError):
