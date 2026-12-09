@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  extensionListHref, extensionLoadFailed, extensionResultsState, extensionReturnTo, filterMcp, hasExtensionFilters, mcpHref,
-  readExtensionLocation, readWorkspaceSkillSearch, skillAction, skillDetailHref, switchExtensionTab,
+  extensionListHref, extensionListRedirectHref, extensionLoadFailed, extensionResultsState, extensionReturnTo, filterMcp, hasExtensionFilters, mcpHref,
+  mcpStatus, readExtensionLocation, readWorkspaceSkillSearch, skillAction, skillBackLabel, skillDetailHref, switchExtensionTab,
 } from "../../features/extensions/extension-list/list-state.ts";
 
 const skills = { tab: "skills", q: "报告", status: "" };
@@ -22,6 +22,16 @@ test("每个页签只接受自己的状态值，Skill 没有安装状态", () =>
   assert.deepEqual(readExtensionLocation("tab=mcp&status=disabled"), { tab: "mcp", q: "", status: "disabled" });
   assert.deepEqual(readExtensionLocation("status=enabled"), { tab: "skills", q: "", status: "" });
   assert.equal(extensionListHref({ tab: "skills", q: "", status: "installed" }), "/extensions");
+});
+
+test("文档化直达地址重定向到统一列表，只保留目标页签支持的筛选", () => {
+  assert.equal(extensionListRedirectHref("skills", ""), "/extensions");
+  assert.equal(extensionListRedirectHref("skills", "?q=%E6%8A%A5%E5%91%8A"), "/extensions?q=%E6%8A%A5%E5%91%8A");
+  assert.equal(extensionListRedirectHref("skills", "?q=%E6%8A%A5%E5%91%8A&status=enabled"),
+    "/extensions?q=%E6%8A%A5%E5%91%8A");
+  assert.equal(extensionListRedirectHref("mcp", "?q=%E6%90%9C%E7%B4%A2&status=pending"),
+    "/extensions?tab=mcp&q=%E6%90%9C%E7%B4%A2&status=pending");
+  assert.equal(extensionListRedirectHref("mcp", "?status=unknown"), "/extensions?tab=mcp");
 });
 
 test("切到另一页签后恢复它自己的筛选，清除不会影响另一页签", () => {
@@ -96,6 +106,25 @@ test("MCP 仍可按原始地址或名称搜索，并使用真实启停值", () =
   assert.deepEqual(filterMcp(connections, { q: "Example", status: "disabled" }), [connections[1]]);
   assert.deepEqual(filterMcp(connections, { q: "工具一", status: "enabled" }), [connections[0]]);
   assert.deepEqual(filterMcp(connections, { q: "工具一", status: "disabled" }), []);
+});
+
+test("从未测试的 MCP 显示待配置且可独立筛选，不改变启停语义", () => {
+  const connections = [
+    { name: "已启用", url: "https://example.test/a", enabled: true, last_checked_at: null },
+    { name: "待配置", url: "https://example.test/b", enabled: false, last_checked_at: null },
+    { name: "已停用", url: "https://example.test/c", enabled: false, last_checked_at: "2026-12-01T00:00:00Z" },
+  ];
+  assert.deepEqual(connections.map(mcpStatus), ["enabled", "pending", "disabled"]);
+  assert.deepEqual(filterMcp(connections, { q: "", status: "pending" }), [connections[1]]);
+  assert.deepEqual(filterMcp(connections, { q: "", status: "disabled" }), [connections[2]]);
+  assert.deepEqual(filterMcp(connections, { q: "", status: "" }), connections);
+  assert.equal(mcpStatus({ enabled: false }), "disabled");
+});
+
+test("详情返回入口按真实来源命名，不再指向已下线的 Skill 仓库", () => {
+  assert.equal(skillBackLabel("/extensions"), "返回我的 Skills");
+  assert.equal(skillBackLabel("/extensions?tab=skills&q=x"), "返回我的 Skills");
+  assert.equal(skillBackLabel("/extensions/skills/market"), "返回 Skill 市场");
 });
 
 test("加载和错误优先于空结果，区分无数据和筛选无匹配", () => {

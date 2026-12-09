@@ -41,7 +41,7 @@ async (page) => {
     const detailUrl = `${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&returnTo=${encodeURIComponent(returnTo)}`;
     await page.goto(detailUrl);
     await page.getByRole('heading', { name, exact: true }).first().waitFor();
-    const back = link('返回 Skill 仓库');
+    const back = link('返回我的 Skills');
     assert(await back.getAttribute('href') === returnTo, '详情应携带并复用列表 returnTo');
     assert(await back.evaluate(element => getComputedStyle(element).textDecorationLine === 'none'), '返回链接不应有下划线');
     await back.click();
@@ -65,23 +65,23 @@ async (page) => {
 
     await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(`.skills/不存在-${stamp}/SKILL.md`)}`);
     await page.getByText('Skill 不存在或已被移动，请返回列表重新打开。', { exact: true }).waitFor();
-    await link('返回 Skill 仓库').click();
+    await link('返回我的 Skills').click();
     await page.waitForURL(url => url.pathname === '/extensions');
     results.push('不存在路径显示 404 错误并可返回');
 
     await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&returnTo=${encodeURIComponent('https://example.test/extensions')}`);
     await page.getByRole('heading', { name, exact: true }).first().waitFor();
-    assert(await link('返回 Skill 仓库').getAttribute('href') === '/extensions', '外部 returnTo 必须回落到列表');
+    assert(await link('返回我的 Skills').getAttribute('href') === '/extensions', '外部 returnTo 必须回落到列表');
     results.push('外部 returnTo 不会把详情页带出站内');
 
     await page.goto(`${web}/extensions/skills/workspace?path=${encodeURIComponent(manifestPath)}&action=edit&returnTo=%2Fextensions`);
     await page.getByRole('textbox', { name: 'Skill 内容' }).waitFor();
     await page.getByRole('textbox', { name: 'Skill 内容' }).fill('未保存导航保护');
-    await link('返回 Skill 仓库').click();
+    await link('返回我的 Skills').click();
     await page.getByText('有尚未保存的修改，要放弃并离开吗？', { exact: true }).waitFor();
     await button('继续编辑').click();
     assert(await page.getByRole('textbox', { name: 'Skill 内容' }).inputValue() === '未保存导航保护', '继续编辑应保留草稿');
-    await link('返回 Skill 仓库').click();
+    await link('返回我的 Skills').click();
     await button('放弃修改').click();
     await page.waitForURL(url => url.pathname === '/extensions');
     results.push('路径详情的未保存离开保护保持');

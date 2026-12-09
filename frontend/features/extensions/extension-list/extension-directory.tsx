@@ -90,7 +90,7 @@ export function ExtensionDirectory({ initialView, marketRoute = false }: { initi
 function SkillViewSwitch({ market }: { market: boolean }) {
   return <nav className="skill-view-switch" aria-label="Skill 视图">
     <Link href="/extensions" aria-current={market ? undefined : "page"}>我的 Skills</Link>
-    <Link href={SKILL_MARKET_PATH} aria-current={market ? "page" : undefined}>市场</Link>
+    <Link href={SKILL_MARKET_PATH} aria-current={market ? "page" : undefined}>Skill 市场</Link>
   </nav>;
 }
 

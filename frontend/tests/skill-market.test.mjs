@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  filterMarketSkills, installedIndex, installedPaths, installFailure, mergeInstalledPaths, normalizeSkillName,
+  filterMarketSkills, installedCopies, installedIndex, installedPaths, installFailure, mergeInstalledPaths, normalizeSkillName,
 } from "../features/extensions/skill-market/market-state.ts";
 
 const report = { id: "report", name: "报告小助手", manifest_name: "Report", description: "生成材料", version: 3 };
@@ -21,6 +21,10 @@ test("市场按清单名称归一化确认同名，并保留每个实际目录",
   assert.deepEqual(installedPaths(report, mergeInstalledPaths(index,
     [{ name: "report", paths: [".skills/local", ".skills/new"] }])),
     [".skills/private-copy", ".skills/local", ".skills/new"]);
+  assert.deepEqual(installedCopies(report, index), [
+    { directory: ".skills/private-copy", manifestPath: ".skills/private-copy/SKILL.md" },
+    { directory: ".skills/local", manifestPath: ".skills/local/SKILL.md" },
+  ]);
 });
 
 test("未知安装状态不会当作未安装，搜索只匹配公开名称或简介", () => {

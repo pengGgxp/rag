@@ -104,7 +104,7 @@ async (page) => {
     assert((await page.getByRole('textbox', { name: 'Skill 内容' }).inputValue()).includes('先列冲突'), '保存后应读回真实修订');
     results.push('按路径打开后沿用 UUID 编辑并读回真实修订');
 
-    await link('返回 Skill 仓库').click();
+    await link('返回我的 Skills').click();
     await page.waitForURL(url => url.pathname === '/extensions');
     await search(nameA);
     await menu(nameA);
@@ -120,11 +120,11 @@ async (page) => {
     await menuItem('编辑 Skill').click();
     await page.getByRole('textbox', { name: 'Skill 内容' }).waitFor();
     await page.getByRole('textbox', { name: 'Skill 内容' }).fill('未保存的草稿');
-    await link('返回 Skill 仓库').click();
+    await link('返回我的 Skills').click();
     await page.getByText('有尚未保存的修改，要放弃并离开吗？', { exact: true }).waitFor();
     await button('继续编辑').click();
     assert(await page.getByRole('textbox', { name: 'Skill 内容' }).inputValue() === '未保存的草稿', '继续编辑应保留草稿');
-    await link('返回 Skill 仓库').click();
+    await link('返回我的 Skills').click();
     await button('放弃修改').click();
     await page.waitForURL(url => url.pathname === '/extensions');
     results.push('未保存修改继续/放弃离开保护保持');
@@ -134,7 +134,7 @@ async (page) => {
     await button(nameA).click();
     await page.getByRole('heading', { name: nameA, exact: true }).first().waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '手机宽度不应横向溢出');
-    assert(await link('返回 Skill 仓库').evaluate(element => getComputedStyle(element).textDecorationLine === 'none'), '返回链接不应有下划线');
+    assert(await link('返回我的 Skills').evaluate(element => getComputedStyle(element).textDecorationLine === 'none'), '返回链接不应有下划线');
     await page.setViewportSize({ width: 1440, height: 900 });
     results.push('390px 详情无横向溢出，导航链接保持无下划线');
 
@@ -173,7 +173,7 @@ async (page) => {
       const importedPath = new URL(locateHref, web).searchParams.get('path');
       assert(importedPath, '导入后应给出真实目录');
       imported.push({ directory: importedPath, name: nameC });
-      await link('返回 Skill 仓库').click();
+      await link('返回我的 Skills').click();
       await page.waitForURL(url => url.pathname === '/extensions');
       await search(nameC);
       await button(nameC).waitFor();

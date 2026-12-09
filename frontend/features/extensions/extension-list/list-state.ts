@@ -8,6 +8,7 @@ export const mcpStatusOptions = [
   { value: "", label: "全部" },
   { value: "enabled", label: "已启用" },
   { value: "disabled", label: "已停用" },
+  { value: "pending", label: "待配置" },
 ] as const;
 
 function normalizeStatus(tab: ExtensionTab, status: string) {
@@ -29,6 +30,13 @@ export function extensionListHref({ tab, q, status }: ExtensionLocation) {
   return params.size ? `/extensions?${params}` : "/extensions";
 }
 
+/** 文档化的直达地址重定向到统一列表，并保留目标标签自己支持的筛选。 */
+export function extensionListRedirectHref(tab: ExtensionTab, search: string) {
+  const params = new URLSearchParams(search);
+  params.set("tab", tab);
+  return extensionListHref(readExtensionLocation(`?${params}`));
+}
+
 export function switchExtensionTab(current: ExtensionLocation, tab: ExtensionTab, memory: ExtensionFilterMemory) {
   if (current.tab === tab) return { location: current, memory };
   const saved = memory[tab];
@@ -42,11 +50,16 @@ export function mcpHref(id: string, returnTo: string) {
   return `/extensions/mcp/${encodeURIComponent(id)}?returnTo=${encodeURIComponent(returnTo)}`;
 }
 
-export function mcpStatus(item: { enabled: boolean }) {
+/**
+ * 连接状态只从现有字段推导：启用优先；从未成功发现过工具（last_checked_at 为
+ * null）显示“待配置”；其余保持“已停用”。不改变授权或启停规则。
+ */
+export function mcpStatus(item: { enabled: boolean; last_checked_at?: string | null }) {
+  if (!item.enabled && item.last_checked_at === null) return "pending";
   return item.enabled ? "enabled" : "disabled";
 }
 
-export function filterMcp<T extends { name: string; url: string; enabled: boolean }>(items: T[], { q, status }: ExtensionFilters) {
+export function filterMcp<T extends { name: string; url: string; enabled: boolean; last_checked_at?: string | null }>(items: T[], { q, status }: ExtensionFilters) {
   const query = q.trim().toLocaleLowerCase();
   return items.filter(item => (!status || mcpStatus(item) === status)
     && `${item.name} ${item.url}`.toLocaleLowerCase().includes(query));
@@ -85,6 +98,14 @@ export const SKILL_MARKET_PATH = "/extensions/skills/market";
 /** 详情页的返回地址只接受站内扩展页（含市场），避免被外部链接带到其他位置。 */
 export function extensionReturnTo(value: string | null) {
   return value && (value === SKILL_MARKET_PATH || /^\/extensions(?:\?|$)/.test(value)) ? value : "/extensions";
+}
+
+/**
+ * 详情页按真实来源命名返回入口，不再使用已下线的“Skill 仓库”称呼。
+ * 市场名以拉丁字母开头，单独补空格符合中英混排习惯。
+ */
+export function skillBackLabel(returnTo: string) {
+  return returnTo === SKILL_MARKET_PATH ? "返回 Skill 市场" : "返回我的 Skills";
 }
 
 /** 新列表以真实清单路径定位详情；读回 UUID 后沿用现有编辑、文件与删除接口。 */

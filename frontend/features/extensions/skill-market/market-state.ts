@@ -48,26 +48,37 @@ export function normalizeSkillName(value: unknown): string {
   return typeof value === "string" ? value.replace(NAME_TRIM, "").replace(/[A-Z]/g, letter => letter.toLowerCase()) : "";
 }
 
-/** 同名清单可能有多份；值为清单所在目录（真实路径），按发现顺序去重。 */
-export type InstalledIndex = Map<string, string[]>;
+/**
+ * 工作区中的同名副本：目录用于资源定位，清单路径用于打开真实副本。
+ * 同名清单可能有多份，按发现顺序去重。
+ */
+export type InstalledCopy = { directory: string; manifestPath: string };
+export type InstalledIndex = Map<string, InstalledCopy[]>;
 
 /** 损坏或缺少名称的清单不参与“已安装”判断，避免把待修复项当成可用的安装状态。 */
 export function installedIndex(skills: SkillManifest[]): InstalledIndex {
-  const pathsByName = new Map<string, Set<string>>();
+  const copiesByName = new Map<string, InstalledCopy[]>();
   for (const skill of skills) {
     if (skill.manifest_error) continue;
     const name = normalizeSkillName(skill.name);
     const directory = skill.directory || manifestDirectory(skill.manifest_path || skill.path);
     if (!name || !directory) continue;
-    const paths = pathsByName.get(name) ?? new Set<string>();
-    paths.add(directory);
-    pathsByName.set(name, paths);
+    const manifestPath = skill.manifest_path || skill.path || "";
+    const copies = copiesByName.get(name) ?? [];
+    if (!copies.some(copy => copy.directory === directory && copy.manifestPath === manifestPath)) {
+      copies.push({ directory, manifestPath });
+    }
+    copiesByName.set(name, copies);
   }
-  return new Map([...pathsByName].map(([name, paths]) => [name, [...paths]]));
+  return copiesByName;
+}
+
+export function installedCopies(item: MarketSkillSummary, index: InstalledIndex): InstalledCopy[] {
+  return index.get(normalizeSkillName(item.manifest_name || item.name)) ?? [];
 }
 
 export function installedPaths(item: MarketSkillSummary, index: InstalledIndex): string[] {
-  return index.get(normalizeSkillName(item.manifest_name || item.name)) ?? [];
+  return installedCopies(item, index).map(copy => copy.directory);
 }
 
 /** 安装结果返回的是清单文件路径；并入目录型索引前先取所在目录。 */
@@ -87,11 +98,13 @@ export function mergeInstalledPaths(index: InstalledIndex, additions: { name: st
   for (const addition of additions) {
     const name = normalizeSkillName(addition.name);
     if (!name) continue;
-    const paths = next.get(name) ?? [];
-    const merged = [...paths];
+    const copies = next.get(name) ?? [];
+    const merged = [...copies];
     for (const path of addition.paths) {
       const directory = path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-      if (directory && !merged.includes(directory)) merged.push(directory);
+      if (directory && !merged.some(copy => copy.directory === directory)) {
+        merged.push({ directory, manifestPath: "" });
+      }
     }
     if (merged.length) next.set(name, merged);
   }

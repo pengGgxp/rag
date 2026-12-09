@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { useMotionTokens, useShouldReduceMotion } from "@animate-ui/react/utils/motion";
 import { WorkspaceSkeleton } from "../../../app/workspace-header";
@@ -53,7 +53,7 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
             value={value} checked={filters.status === value} onChange={() => onFilter({ status: value })} />
           {filters.status === value && <Motion.span className="extension-filter-highlight" aria-hidden="true"
             layoutId={reducedMotion ? undefined : "extension-filter-selected"} transition={spring.selection} />}
-          <span className="extension-filter-label">{label}</span>
+          <span className="extension-filter-label">{label}{filters.status === value && <Check size={12} aria-hidden="true" />}</span>
         </label>)}
       </fieldset>
     </LayoutGroup>}

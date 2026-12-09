@@ -1,5 +1,5 @@
 "use client";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
@@ -9,6 +9,8 @@ import { useAdminChanges } from "../../../admin/admin-changes";
 import { Pagination } from "../../../admin/admin-ui";
 import { json, useExtensionResource, type MCPConnection } from "../../extension-data";
 import { mcpDetailHref, normalizeMcpReturnTo } from "../../../../features/extensions/mcp-detail/navigation";
+import { extensionDetailError } from "../../../../features/extensions/extension-list/detail-errors";
+import { ExtensionError } from "../../../../features/extensions/extension-list/extension-error";
 
 const operationLabel = {
   testing: "正在测试连接…",
@@ -38,6 +40,8 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const deleteCancel = useRef<HTMLButtonElement>(null);
   const [toolQuery, setToolQuery] = useState("");
   const [toolPage, setToolPage] = useState(1);
   const changedConnection = form.url !== saved.url || form.transport !== saved.transport || auth !== "keep";
@@ -48,6 +52,14 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
     setToken(""); setHeaders([{ name: "", value: "" }]); setAuth("keep"); setAck(false);
   }
   useEffect(() => { if (resource.data) accept(resource.data); }, [resource.data]);
+  useEffect(() => {
+    if (!deleting) return;
+    requestAnimationFrame(() => deleteCancel.current?.focus({ preventScroll: true }));
+  }, [deleting]);
+  function cancelDelete() {
+    setDeleting(false);
+    requestAnimationFrame(() => deleteTrigger.current?.focus({ preventScroll: true }));
+  }
   function payload(draft = false) {
     let authentication: Record<string, string> | undefined;
     if (auth === "none") authentication = {};
@@ -94,7 +106,9 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
     <WorkspaceHeader title={id === "new" ? "添加 MCP" : saved.name || "编辑 MCP"} />
     <div className="workspace-body extension-page"><Link href={returnTo} className="extension-back"><ArrowLeft size={16} aria-hidden="true" />返回 MCP 列表</Link>
       <span className="sr-only" role="status">{operation ? operationLabel[operation] : ""}</span>
-      {resource.loading && id !== "new" ? <WorkspaceSkeleton /> : resource.error ? <div role="alert" className="extension-error">{resource.error}<button className="secondary" onClick={() => void resource.reload()}>重试</button></div> :
+      {resource.loading && id !== "new" ? <WorkspaceSkeleton /> : resource.error
+        ? <ExtensionError message={extensionDetailError(resource.errorStatus, "mcp")} retry={() => resource.reload()} />
+        :
       <form className="extension-form" onSubmit={e => { e.preventDefault(); void save(); }}>
         <fieldset className="extension-fields" disabled={busy}>
         <div className="extension-form-grid">
@@ -146,14 +160,16 @@ export default function MCPPage({ params }: { params: Promise<{ id: string }> })
           {operation === "saving" ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
           {operation === "saving" ? operationLabel.saving : tools.length ? "保存" : "保存草稿"}
         </button>{dirty && <span className="muted">未保存</span>}</div>
-        {connection && <div className="extension-section">{deleting ? <div className="admin-inline-confirm"><span>删除此连接？已有回答不受影响。</span>
-          <button type="button" className="secondary" onClick={() => setDeleting(false)}>保留</button>
+        {connection && <div className="extension-section">{deleting ? <div className="admin-inline-confirm" role="group"
+          aria-labelledby="mcp-delete-confirm" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); cancelDelete(); } }}>
+          <span id="mcp-delete-confirm">删除此连接？已有回答不受影响。</span>
+          <button ref={deleteCancel} type="button" className="secondary" onClick={cancelDelete}>保留</button>
           <button type="button" className="danger" disabled={busy} onClick={async () => { setOperation("deleting"); try {
             await request(`/agent/mcp/${connection.id}`, json({ version: connection.version }, "DELETE")); router.push(returnTo);
           } catch (e) { setError(e instanceof Error ? e.message : "删除失败"); } finally { setOperation(null); } }}>
             {operation === "deleting" ? operationLabel.deleting : "确认删除"}
           </button>
-        </div> : <button type="button" className="danger" onClick={() => setDeleting(true)}><Trash2 size={16} />删除连接</button>}</div>}
+        </div> : <button ref={deleteTrigger} type="button" className="danger" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden="true" />删除连接</button>}</div>}
         </fieldset>
       </form>}
     </div>
