@@ -251,8 +251,11 @@ def _market_plan(db, access, market_ids, occupied, builtin_names):
         metadata = parse(manifest, "SKILL.md")
         name = metadata.get("name")
         key = normalize_skill_name(name)
-        if not key or metadata.get("manifest_error") or key != normalize_skill_name(listed_name):
+        if not key or metadata.get("manifest_error"):
             skipped.append({"id": identifier, "reason": "invalid_manifest"})
+            continue
+        if normalize_skill_name(listed_name) in existing_names | planned_names:
+            skipped.append({"id": identifier, "reason": "duplicate_market_name"})
             continue
         if key in planned_names or key in existing_names:
             skipped.append({"id": identifier, "reason": "duplicate_name"})

@@ -63,7 +63,7 @@ def test_market_publication_install_and_unpublish_preserve_user_bytes(accounts, 
     owner, db, _ = setup_site(accounts, monkeypatch)
     (_, member, _), _ = accounts
     register(member, "market-viewer@example.com")
-    raw = "\ufeff---\r\nname: Test Market\r\n---\r\n\r\n正文\r\n\r\n"
+    raw = "\ufeff---\r\nname: Manifest Identity\r\ndescription: 内部清单简介\r\n---\r\n\r\n正文\r\n\r\n"
     body = {"name": "Test Market", "description": "验收", "markdown": raw,
             "auto_install_on_signup": True}
     created = owner.post("/site/admin/skills", json=body)
@@ -73,12 +73,11 @@ def test_market_publication_install_and_unpublish_preserve_user_bytes(accounts, 
     market = f"/agent/skills/market/{draft['id']}"
     assert member.get(market).status_code == 404
     assert member.put(admin, json={**body, "published": True, "version": 1}).status_code == 403
-    bad = owner.put(admin, json={**body, "name": "Wrong", "published": True, "version": 1})
-    assert bad.status_code == 422
     published = owner.put(admin, json={**body, "published": True, "version": 1})
     assert published.status_code == 200, published.text
     assert published.json()["markdown"] == raw
-    assert member.get("/agent/skills/market").json()[0]["version"] == 2
+    catalog = member.get("/agent/skills/market").json()
+    assert catalog[0]["name"] == "Test Market" and catalog[0]["version"] == 2
     assert member.get(market).json()["files"] == [{"path": "SKILL.md", "size": len(raw.encode())}]
     install = {"request_id": str(uuid4()), "version": 2}
     result = member.post(f"{market}/install", json=install)
@@ -90,12 +89,46 @@ def test_market_publication_install_and_unpublish_preserve_user_bytes(accounts, 
     detail = member.get("/agent/skills/by-path", params={"path": path})
     assert detail.status_code == 200, detail.text
     item = detail.json()
+    assert item["name"] == "Manifest Identity"
+    assert item["directory"] == ".skills/Manifest Identity"
     assert member.get(f"/resources/{item['id']}/download").content == raw.encode()
     unpublished = owner.put(admin, json={**body, "published": False, "version": 2})
     assert unpublished.status_code == 200
     assert member.get(market).status_code == 404
     assert member.get(f"/resources/{item['id']}/download").content == raw.encode()
     assert db.query(WorkspaceSkillInstall).count() == 0
+
+
+def test_market_name_may_differ_from_manifest_name(accounts, monkeypatch, resource_store):
+    owner, _, _ = setup_site(accounts, monkeypatch)
+    member = accounts[0][1]
+    register(member, "market-manifest-name@example.com")
+    raw = "---\nname: Actual Workspace Name\ndescription: 清单用途\n---\n\n正文\n"
+    created = owner.post("/site/admin/skills", json={
+        "name": "Market Display Name", "description": "目录用途", "markdown": raw,
+    })
+    assert created.status_code == 201, created.text
+    endpoint = f"/site/admin/skills/{created.json()['id']}"
+    draft = created.json()
+    published = owner.put(endpoint, json={key: draft[key] for key in (
+        "name", "description", "markdown", "enabled", "auto_install_on_signup", "files")}
+        | {"version": draft["version"], "published": True})
+    assert published.status_code == 200, published.text
+
+    summary, = member.get("/agent/skills/market").json()
+    assert summary["name"] == "Market Display Name"
+    assert summary["manifest_name"] == "Actual Workspace Name"
+    detail = member.get(f"/agent/skills/market/{summary['id']}").json()
+    assert detail["manifest_name"] == "Actual Workspace Name"
+    assert detail["manifest_description"] == "清单用途"
+    result = member.post(f"/agent/skills/market/{summary['id']}/install", json={
+        "version": summary["version"], "request_id": "81fe4975-3eb3-47e8-8aa7-c0731d8af313",
+    })
+    assert result.status_code == 200, result.text
+    installed, = member.get("/agent/skills").json()
+    assert installed["name"] == "Actual Workspace Name"
+    assert installed["description"] == "清单用途"
+    assert installed["directory"] == ".skills/Actual Workspace Name"
 
 
 def test_market_quota_and_missing_storage_leave_no_install(accounts, monkeypatch, resource_store):

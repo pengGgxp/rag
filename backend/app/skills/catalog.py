@@ -133,16 +133,17 @@ def review_package(payload: SkillPackageReview, actor=Depends(site_admin)):
 
 
 def publication_key(payload, published, package_review):
-    """上架必须使用有效清单且名称匹配，不改写上传正文。"""
+    """上架必须使用可识别的清单名，不改写上传正文。"""
     if (published or payload.enabled) and not package_review["can_enable"]:
         raise HTTPException(422, detail={"message": "请先处理 Skill 包检查中的问题", "issues": package_review["issues"]})
     if not published:
         return None
     metadata = parse(payload.markdown, "SKILL.md")
-    name = normalize_skill_name(payload.name)
-    if not name or metadata.get("manifest_error") or normalize_skill_name(metadata.get("name")) != name:
-        raise HTTPException(422, "上架前请在 SKILL.md 的 YAML 前言填写与展示名称一致的 name")
-    return name
+    if not normalize_skill_name(payload.name):
+        raise HTTPException(422, "请填写市场展示名称")
+    if metadata.get("manifest_error"):
+        raise HTTPException(422, "请在 SKILL.md 的 YAML 前言填写有效的 name 和文本 description")
+    return normalize_skill_name(payload.name)
 
 
 def flush_market_name(db):

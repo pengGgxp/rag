@@ -18,6 +18,8 @@
 .skill-editor textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--form-font-size); line-height: 1.7; resize: vertical; }
 .skill-editor textarea:focus-visible, .suggestion-form select:focus-visible, .suggestion-form textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .skill-text-panel textarea { min-height: 360px; }
+.skill-text-panel textarea[aria-label="元数据（YAML 前言）"] { min-height: 136px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.skill-field-hint { color: var(--muted); font-size: var(--form-help-size, 0.875rem); }
 .managed-dialog-body { padding: 24px; }
 .skill-preview { min-height: 300px; overflow-wrap: anywhere; }
 .skill-preview pre { max-width: 100%; overflow: auto; }

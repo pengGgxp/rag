@@ -13,6 +13,7 @@ import { SkillResources } from "./skill-resources";
 import { skillUploadError } from "../../extensions/skill-upload";
 import { uploadSkillPackage, type SkillPackagePreview } from "../../extensions/skill-package-upload";
 import { SkillPackagePicker } from "../../extensions/skill-package-picker";
+import { splitSkillMarkdown, updateSkillMarkdown } from "./skill-markdown";
 import "../../billing.css";
 import "../platform-content.css";
 
@@ -44,6 +45,7 @@ export function SkillEditor({ id }: { id?: string }) {
   const [activePackage, setActivePackage] = useState(0);
   const activePreviewPackage = packages.find(item => item.id === activePackage);
   const packageReview = checked?.markdown === form.markdown && checked?.files === form.files ? checked.result : undefined;
+  const markdownParts = splitSkillMarkdown(form.markdown);
   const input = useRef<HTMLInputElement>(null);
   const dirty = form.name !== saved.name || form.description !== saved.description ||
     form.markdown !== saved.markdown || form.auto_install_on_signup !== saved.auto_install_on_signup || form.files !== saved.files;
@@ -147,9 +149,16 @@ export function SkillEditor({ id }: { id?: string }) {
           </div>
           <Tabs.Root value={tab} onValueChange={setTab} className="skill-content">
             <Tabs.List className="skill-content-tabs" aria-label="指令内容"><Tabs.Trigger value="edit">编辑指令</Tabs.Trigger><Tabs.Trigger value="preview">预览</Tabs.Trigger><Tabs.Trigger value="files">补充资料{form.files.length ? ` (${form.files.length})` : ""}</Tabs.Trigger></Tabs.List>
-            <Tabs.Content value="edit" forceMount className="skill-text-panel"><label>指令正文<textarea required rows={18} value={form.markdown} onInvalid={event => {
+          <Tabs.Content value="edit" forceMount className="skill-text-panel">
+            <label>元数据（YAML 前言）<textarea rows={6} spellCheck={false} aria-label="元数据（YAML 前言）"
+              placeholder={'name: my-skill\ndescription: Skill 用途'} value={markdownParts.metadata}
+              onChange={event => setForm({ ...form, markdown: updateSkillMarkdown(form.markdown, "metadata", event.target.value) })} />
+              <span className="skill-field-hint">可编辑 name、description 等 YAML 字段。</span>
+            </label>
+            <label>指令正文<textarea required rows={18} aria-label="指令正文" value={markdownParts.body} onInvalid={event => {
               if (tab !== "edit") { const textarea = event.currentTarget; event.preventDefault(); setTab("edit"); requestAnimationFrame(() => textarea.focus()); }
-            }} onChange={event => setForm({ ...form, markdown: event.target.value })} /></label></Tabs.Content>
+            }} onChange={event => setForm({ ...form, markdown: updateSkillMarkdown(form.markdown, "body", event.target.value) })} /></label>
+          </Tabs.Content>
             <Tabs.Content value="preview"><div className="answer-markdown skill-preview"><ReactMarkdown skipHtml components={{
               img: ({ alt }) => <span>{alt || "图片"}</span>,
               a: ({ href, children }) => {

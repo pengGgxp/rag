@@ -118,11 +118,12 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
       const manifests = result.manifest_paths ?? [];
       const directory = directoryLabel(result.directory || (manifests[0] ? manifestDirectory(manifests[0]) : ""));
       const paths = manifests.map(manifestDirectory).filter(Boolean);
-      setAdditions(state => [...state, { name: item.name, paths: paths.length ? paths : directory ? [directory] : [] }]);
+      const installName = item.manifest_name || item.name;
+      setAdditions(state => [...state, { name: installName, paths: paths.length ? paths : directory ? [directory] : [] }]);
       setInstalls(state => ({ ...state, [item.id]: { requestId, busy: false, failure: null, result } }));
       setNotice({ name: item.name, directory, manifest: manifests[0] ?? "", already: result.already_installed });
       await workspace.reload();
-      setAdditions(state => state.filter(addition => addition.name !== item.name));
+      setAdditions(state => state.filter(addition => addition.name !== installName));
     } catch (cause) {
       const failure = cause instanceof ApiError ? installFailure(cause.status, cause.detail) : installFailure(0);
       setInstalls(state => ({ ...state, [item.id]: { requestId, busy: false, failure, result: current?.result ?? null } }));
@@ -242,7 +243,7 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
       <div className="skill-market-detail">
         <p className="skill-market-detail-meta">
           {formatMarketVersion(detail.item.version) || "版本未知"}
-          <span>{detail.item.description}</span>
+          <span>{detail.data?.manifest_description || detail.item.description}</span>
         </p>
         {detail.loading ? <p role="status">正在加载 Skill 详情…</p> : detail.error
           ? <div className="extension-error"><span role="alert">{detail.error}</span>
