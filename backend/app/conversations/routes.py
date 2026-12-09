@@ -231,6 +231,40 @@ def tool_detail(conversation_id: UUID, request_id: UUID, execution_id: UUID, off
     return JSONResponse(receipt_projection(db, access, conversation_id, request_id, execution_id, offset),
                         headers={"Cache-Control": "private, no-store"})
 
+
+@router.get("/{conversation_id}/requests/{request_id}/tools/{execution_id}/mcp-connection")
+def mcp_connection_proposal(conversation_id: UUID, request_id: UUID, execution_id: UUID,
+                            db: Session = Depends(get_db), access: Access = Depends(get_access)):
+    from app.integrations.mcp_connection_tool import get_proposal, read_proposal
+    access = access.revalidate(db)
+    row = get_proposal(db, access, conversation_id, request_id, execution_id)
+    return JSONResponse(read_proposal(db, access, row), headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/{conversation_id}/requests/{request_id}/tools/{execution_id}/mcp-connection")
+async def confirm_mcp_connection(conversation_id: UUID, request_id: UUID, execution_id: UUID, request: Request,
+                                 db: Session = Depends(get_db), access: Access = Depends(get_access)):
+    from starlette.concurrency import run_in_threadpool
+    from app.integrations.mcp_connection_tool import ProposalDecision, decide, get_proposal
+    # 默认请求校验会回显原始输入；确认表单的错误只能返回固定文案。
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 160_000:
+            raise HTTPException(413, "认证信息过长，请检查后重试")
+        body.extend(chunk)
+    try:
+        payload = ProposalDecision.model_validate_json(body)
+    except ValueError:
+        raise HTTPException(422, "请检查确认操作和认证请求头") from None
+
+    def save():
+        checked = access.revalidate(db)
+        row = get_proposal(db, checked, conversation_id, request_id, execution_id, lock=True)
+        return decide(db, checked, row, payload, request)
+
+    return JSONResponse(await run_in_threadpool(save), headers={"Cache-Control": "private, no-store"})
+
+
 @router.post("/{conversation_id}/requests/{request_id}/steer")
 def steer(conversation_id: UUID, request_id: UUID, payload: SteerRequest,
           db: Session = Depends(get_db), access: Access = Depends(get_access)):

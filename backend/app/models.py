@@ -815,6 +815,17 @@ class AgentToolExecution(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MCPConnectionProposal(Base):
+    __tablename__ = "mcp_connection_proposals"
+
+    execution_id: Mapped[UUID] = mapped_column(
+        ForeignKey("agent_tool_executions.id", ondelete="CASCADE"), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    # 保留已确认的回执；连接被删除后，重试不会重新创建它。
+    connection_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+
+
 class ConversationEvent(Base):
     __tablename__ = "conversation_events"
     request_id: Mapped[UUID] = mapped_column(ForeignKey("conversation_executions.request_id"), primary_key=True)

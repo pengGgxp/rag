@@ -12,6 +12,7 @@ import { PreviewResultAction, type Preview } from "./cloud-preview";
 import { processHeadline } from "./conversation-display";
 import type { WorkspaceFileReference } from "./workspace-file-link";
 import { useMessageFiles } from "./conversation-files";
+import { McpConnectionProposal } from "../features/chat/mcp-connection-proposal";
 
 export type SavedDocument = {
   save_id: string; document_id: string; knowledge_base_id: string; filename: string;
@@ -33,6 +34,7 @@ export type ConversationActivityItem = {
   image_task?: ImageTaskResult;
   preview?: Preview;
   knowledge_base?: KnowledgeBaseResult;
+  mcp_connection_proposal?: true;
 };
 
 function SavedDocumentResult({ initial, onUpdate, showStatus }: { initial: SavedDocument; onUpdate: (value: SavedDocument) => void; showStatus: boolean }) {
@@ -159,6 +161,8 @@ export function ConversationActivity({ items, finished, detailRoot, turnFinished
     {savedDocuments.map(saved => <SavedDocumentResult key={saved.save_id} initial={saved} onUpdate={updateSaved} showStatus />)}
     {imageTasks.map(image => <ImageTaskActivity key={image.task_id} initial={image} onUpdate={updateImage}
       showStatus={false} showFiles={false} showCancel={false} />)}
+    {detailRoot && items.map(item => item.mcp_connection_proposal && item.executionId && item.status === "completed"
+      ? <McpConnectionProposal key={item.executionId} detailRoot={detailRoot} executionId={item.executionId} /> : null)}
     {items.filter(item => item.knowledge_base && item.status === "completed").map(item => <div className="activity-file-downloads" key={item.id}>
       <Link className="activity-file-download" href={`/knowledge/${encodeURIComponent(item.knowledge_base!.id)}/documents`}>
         <ExternalLink size={15} aria-hidden="true" /><span>打开知识库 · {item.knowledge_base!.name}</span>

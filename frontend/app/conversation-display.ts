@@ -20,6 +20,7 @@ export type ToolEvent = {
   image_task?: ImageTaskResult;
   preview?: Preview;
   knowledge_base?: KnowledgeBaseResult;
+  mcp_connection_proposal?: true;
 };
 
 type Narrative = Extract<DisplayBlock, { type: "text" | "user" }>;
@@ -50,6 +51,7 @@ export function activityItem(item: ToolEvent): ConversationActivityItem {
     image_task: item.image_task,
     preview: item.preview,
     knowledge_base: item.knowledge_base,
+    mcp_connection_proposal: item.name === "propose_mcp_connection" && item.mcp_connection_proposal === true ? true : undefined,
     kind: item.kind === "knowledge" ? "retrieval" : item.kind === "compaction" ? "compaction" : "tool",
     status: item.status === "uncertain" || item.outcome === "uncertain" ? "uncertain"
       : (item.status === "error" || item.status === "failed") && item.outcome === "feedback" ? "feedback"

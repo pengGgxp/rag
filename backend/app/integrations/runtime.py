@@ -98,8 +98,10 @@ class ExtensionRuntime:
             self.tools.extend(image_tools(db, access))
         from app.conversations.documents import TOOLS as DOCUMENT_TOOLS
         from app.knowledge.tools import TOOLS as KNOWLEDGE_TOOLS
+        from app.integrations.mcp_connection_tool import TOOL as MCP_CONNECTION_TOOL
         self.tools.extend(KNOWLEDGE_TOOLS)
         self.tools.extend(DOCUMENT_TOOLS)
+        self.tools.append(MCP_CONNECTION_TOOL)
         self.versions.append(("knowledge-base-tools", 1))
         self.versions.append(("conversation-documents", 1))
         self.versions.sort()
@@ -122,6 +124,9 @@ class ExtensionRuntime:
         return self.mcp_catalog.prepare(messages)
 
     def label(self, name, arguments=None):
+        from app.integrations.mcp_connection_tool import NAME as MCP_CONNECTION_NAME, LABEL as MCP_CONNECTION_LABEL
+        if name == MCP_CONNECTION_NAME:
+            return MCP_CONNECTION_LABEL
         from app.cloud_computer.tools import LABELS as COMPUTER_LABELS
         if name in COMPUTER_LABELS:
             return COMPUTER_LABELS[name]
@@ -165,6 +170,9 @@ class ExtensionRuntime:
         from app.integrations.mcp_tool_catalog import NAMES as MCP_DISCOVERY_NAMES
         if name in MCP_DISCOVERY_NAMES:
             return self.mcp_catalog.execute(name, arguments)
+        from app.integrations.mcp_connection_tool import NAME as MCP_CONNECTION_NAME, propose
+        if name == MCP_CONNECTION_NAME:
+            return propose(self, arguments, agent_tool_execution_id)
         from app.knowledge.tools import LABELS as KNOWLEDGE_LABELS, execute as knowledge_tool
         if name in KNOWLEDGE_LABELS:
             try:
