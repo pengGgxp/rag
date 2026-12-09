@@ -9,6 +9,7 @@ export type MarketVersion = number;
 export type MarketSkillSummary = {
   id: string;
   name: string;
+  manifest_name?: string | null;
   description: string;
   version: MarketVersion;
 };
@@ -17,6 +18,7 @@ export type MarketSkillFile = { path: string; size: number };
 
 export type MarketSkillDetail = MarketSkillSummary & {
   markdown?: string;
+  manifest_description?: string | null;
   files?: MarketSkillFile[];
 };
 
@@ -65,7 +67,7 @@ export function installedIndex(skills: SkillManifest[]): InstalledIndex {
 }
 
 export function installedPaths(item: MarketSkillSummary, index: InstalledIndex): string[] {
-  return index.get(normalizeSkillName(item.name)) ?? [];
+  return index.get(normalizeSkillName(item.manifest_name || item.name)) ?? [];
 }
 
 /** 安装结果返回的是清单文件路径；并入目录型索引前先取所在目录。 */

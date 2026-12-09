@@ -4,7 +4,7 @@ import {
   filterMarketSkills, installedIndex, installedPaths, installFailure, mergeInstalledPaths, normalizeSkillName,
 } from "../features/extensions/skill-market/market-state.ts";
 
-const report = { id: "report", name: "Report", description: "生成材料", version: 3 };
+const report = { id: "report", name: "报告小助手", manifest_name: "Report", description: "生成材料", version: 3 };
 const other = { id: "other", name: "Other", description: "查阅材料", version: 1 };
 
 test("市场按清单名称归一化确认同名，并保留每个实际目录", () => {
@@ -30,6 +30,12 @@ test("未知安装状态不会当作未安装，搜索只匹配公开名称或�
   assert.deepEqual(filterMarketSkills(list, filter, index), [other]);
   assert.deepEqual(filterMarketSkills(list, filter, index, false), list);
   assert.deepEqual(filterMarketSkills(list, { q: "3", status: "" }, index), []);
+});
+
+test("安装状态使用清单真实名称而非市场展示名称", () => {
+  const index = installedIndex([{ path: ".skills/report/SKILL.md", name: "REPORT" }]);
+  assert.deepEqual(installedPaths(report, index), [".skills/report"]);
+  assert.deepEqual(filterMarketSkills([report], { q: "", status: "installed" }, index), [report]);
 });
 
 test("区分版本变化、凭据权限和可重试的写入失败", () => {

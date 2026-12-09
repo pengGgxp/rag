@@ -137,8 +137,9 @@ def published_skill_packages(db, identifiers) -> list[tuple[str, str, dict[str, 
 
 
 def _summary(row):
+    metadata = parse(row.markdown, "SKILL.md")
     return {"id": str(row.id), "name": row.name, "description": row.description,
-            "version": row.version}
+            "manifest_name": metadata.get("name"), "version": row.version}
 
 
 def _not_found():
@@ -160,8 +161,8 @@ class MarketInstall(BaseModel):
 @router.get("")
 def listing(db=Depends(get_db), access=Depends(get_access)):
     """列出当前上架 Skill 的公开字段，按发布键稳定排序。"""
-    rows = db.execute(
-        select(SiteSkill.id, SiteSkill.name, SiteSkill.description, SiteSkill.version)
+    rows = db.scalars(
+        select(SiteSkill)
         .where(SiteSkill.market_name_key.is_not(None))
         .order_by(SiteSkill.market_name_key, SiteSkill.id)
     ).all()
@@ -171,12 +172,11 @@ def listing(db=Depends(get_db), access=Depends(get_access)):
 @router.get("/{identifier}")
 def detail(identifier: UUID, db=Depends(get_db), access=Depends(get_access)):
     """读取一个上架 Skill 的说明与附属文件大小，不读取资源正文。"""
-    row = db.execute(
-        select(SiteSkill.id, SiteSkill.name, SiteSkill.description,
-               SiteSkill.version, SiteSkill.markdown)
+    row = db.scalar(
+        select(SiteSkill)
         .where(SiteSkill.id == identifier, SiteSkill.market_name_key.is_not(None))
         .with_for_update(read=True)
-    ).first()
+    )
     if row is None:
         raise _not_found()
     resources = db.execute(
@@ -187,7 +187,9 @@ def detail(identifier: UUID, db=Depends(get_db), access=Depends(get_access)):
     files = [{"path": "SKILL.md", "size": len(row.markdown.encode("utf-8"))}]
     files += [{"path": path, "size": int(size or 0)}
               for path, size in resources if path.casefold() != "skill.md"]
-    return {**_summary(row), "markdown": row.markdown, "files": files}
+    metadata = parse(row.markdown, "SKILL.md")
+    return {**_summary(row), "manifest_description": metadata.get("description", ""),
+            "markdown": row.markdown, "files": files}
 
 
 def _existing_manifest(db, access, name):
@@ -264,7 +266,7 @@ def install(identifier: UUID, payload: MarketInstall, db=Depends(get_db),
         files = _package_files(row)
         metadata = parse(row.markdown, "SKILL.md")
         name = metadata.get("name")
-        if metadata.get("manifest_error") or normalize_skill_name(name) != row.market_name_key:
+        if metadata.get("manifest_error"):
             raise HTTPException(422, "该 Skill 的清单无效，请刷新市场后重试")
         validate_files(files)
         # 字节已在同一个发布版本下读取，之后不持有市场行锁做存储 I/O。

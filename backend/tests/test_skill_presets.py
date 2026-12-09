@@ -131,7 +131,7 @@ def test_market_snapshot_uses_current_published_bytes_and_skips_unpublished(acco
     from app.models import SiteSkill, SiteSkillFile
 
     (owner, _, _), db = accounts
-    current = SiteSkill(name="Current", description="", markdown="---\nname: Current\n---\n旧正文",
+    current = SiteSkill(name="市场展示名称", description="", markdown="---\nname: 清单初始名\n---\n旧正文",
                         market_name_key="current", auto_install_on_signup=True,
                         files=[SiteSkillFile(path="asset.bin", content=b"\x00\xff")])
     skipped = SiteSkill(name="Skipped", description="", markdown="---\nname: Skipped\n---\n",
@@ -146,15 +146,15 @@ def test_market_snapshot_uses_current_published_bytes_and_skips_unpublished(acco
     assert owner.get("/agent/skills/market").status_code == 200
     assert preset_store.objects == {}
     current.auto_install_on_signup = False
-    current.markdown = "\ufeff---\r\nname: Current\r\n---\r\n新正文\r\n\r\n"
+    current.markdown = "\ufeff---\r\nname: 清单实际名称\r\n---\r\n新正文\r\n\r\n"
     current.version += 1
     skipped.market_name_key = None
     db.commit()
     listed = owner.get("/agent/skills")
     assert listed.status_code == 200
-    assert {item["name"] for item in listed.json()} == {"Current", "资料归纳", "行动项整理"}
-    assert preset_store.objects[shared.object_key(identity, ".skills/Current/SKILL.md")] == current.markdown.encode()
-    assert preset_store.objects[shared.object_key(identity, ".skills/Current/asset.bin")] == b"\x00\xff"
+    assert {item["name"] for item in listed.json()} == {"清单实际名称", "资料归纳", "行动项整理"}
+    assert preset_store.objects[shared.object_key(identity, ".skills/清单实际名称/SKILL.md")] == current.markdown.encode()
+    assert preset_store.objects[shared.object_key(identity, ".skills/清单实际名称/asset.bin")] == b"\x00\xff"
     db.refresh(state)
     assert state.status == presets.COMPLETED
     assert state.receipt["market_skipped"] == [{"id": str(skipped.id), "reason": "unavailable"}]
