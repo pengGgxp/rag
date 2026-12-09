@@ -21,6 +21,7 @@ export type ToolEvent = {
   preview?: Preview;
   knowledge_base?: KnowledgeBaseResult;
   mcp_connection_proposal?: true;
+  plugin_install_preview_id?: string;
 };
 
 type Narrative = Extract<DisplayBlock, { type: "text" | "user" }>;
@@ -52,6 +53,10 @@ export function activityItem(item: ToolEvent): ConversationActivityItem {
     preview: item.preview,
     knowledge_base: item.knowledge_base,
     mcp_connection_proposal: item.name === "propose_mcp_connection" && item.mcp_connection_proposal === true ? true : undefined,
+    plugin_install_preview_id: item.name === "prepare_plugin_install" && item.status === "completed"
+      && typeof item.plugin_install_preview_id === "string"
+      && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(item.plugin_install_preview_id)
+      ? item.plugin_install_preview_id : undefined,
     kind: item.kind === "knowledge" ? "retrieval" : item.kind === "compaction" ? "compaction" : "tool",
     status: item.status === "uncertain" || item.outcome === "uncertain" ? "uncertain"
       : (item.status === "error" || item.status === "failed") && item.outcome === "feedback" ? "feedback"

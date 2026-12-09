@@ -1,4 +1,4 @@
-export type ExtensionTab = "skills" | "mcp";
+export type ExtensionTab = "skills" | "mcp" | "plugins";
 export type ExtensionFilters = { q: string; status: string };
 export type ExtensionLocation = ExtensionFilters & { tab: ExtensionTab };
 export type ExtensionFilterMemory = Partial<Record<ExtensionTab, ExtensionFilters>>;
@@ -17,13 +17,14 @@ function normalizeStatus(tab: ExtensionTab, status: string) {
 
 export function readExtensionLocation(search: string): ExtensionLocation {
   const params = new URLSearchParams(search);
-  const tab = params.get("tab") === "mcp" ? "mcp" : "skills";
+  const selected = params.get("tab");
+  const tab = selected === "mcp" || selected === "plugins" ? selected : "skills";
   return { tab, q: params.get("q") ?? "", status: normalizeStatus(tab, params.get("status") ?? "") };
 }
 
 export function extensionListHref({ tab, q, status }: ExtensionLocation) {
   const params = new URLSearchParams();
-  if (tab === "mcp") params.set("tab", tab);
+  if (tab !== "skills") params.set("tab", tab);
   if (q) params.set("q", q);
   const valid = normalizeStatus(tab, status);
   if (valid) params.set("status", valid);

@@ -24,6 +24,8 @@ from app.files.workspace import router as workspace_files_router
 from app.infra.config import get_settings
 from app.infra.db import SessionLocal, get_db, init_db
 from app.integrations.personal_mcp import router as personal_mcp_router
+from app.integrations.plugins.routes import router as workspace_plugins_router
+from app.integrations.plugins.mcp_setup import router as plugin_mcp_setup_router
 from app.model_catalog.shared_providers import selection_router
 from app.operations.audit_routes import router as audit_router
 from app.operations.deployment import DeploymentMaintenanceMiddleware, router as deployment_router
@@ -64,9 +66,10 @@ async def lifespan(_: FastAPI):
     async def audit_retention():
         def cleanup():
             from app.operations.site_audit import prune
+            from app.integrations.plugins.services import cleanup_expired
             with SessionLocal() as db:
                 prune(db)
-                db.commit()
+                cleanup_expired(db)
         while True:
             await asyncio.sleep(3600)
             try:
@@ -234,6 +237,8 @@ app.include_router(conversations_router)
 app.include_router(skill_market_router)
 app.include_router(personal_skills_router)
 app.include_router(personal_mcp_router)
+app.include_router(workspace_plugins_router)
+app.include_router(plugin_mcp_setup_router)
 app.include_router(suggestions_router)
 app.include_router(image_tasks_router)
 app.include_router(cloud_computer_router)

@@ -204,6 +204,7 @@ async def generate(factory, conversation_id, message_id, request_id, access, hol
         )
         if not provider_config.thinking.supports_tools:
             extension_runtime.skills, extension_runtime.tools = [], []
+            extension_runtime.builtin_skills = []
         manager = ContextManager(factory, access, conversation_id, provider_config, provider, meter,
             request_id, manual=manual,
             skill_versions=extension_runtime.versions if provider_config.thinking.supports_tools else [])
@@ -319,9 +320,12 @@ async def generate(factory, conversation_id, message_id, request_id, access, hol
                         data = {**data, "kind": "compaction", "name": "compact_context"}
                     summary = {
                         key: data[key] for key in ("call_id", "execution_id", "name", "label", "kind", "status", "outcome", "result_count", "summary", "files", "deliverables", "saved_document", "image_task", "preview", "cloud_computer", "computer_id", "command_id", "knowledge_base",
-                                                   "skill_id", "skill_name", "skill_version", "mcp_connection_proposal")
+                                                    "skill_id", "skill_name", "skill_version", "mcp_connection_proposal")
                         if key in data
                     }
+                    if (name == "tool_result" and data.get("name") == "prepare_plugin_install"
+                            and data.get("plugin_install_preview_id")):
+                        summary["plugin_install_preview_id"] = data["plugin_install_preview_id"]
                     summary.setdefault("status", "running")
                     index = next((i for i, item in enumerate(tool_events)
                                   if item.get("call_id") == summary.get("call_id")), None)

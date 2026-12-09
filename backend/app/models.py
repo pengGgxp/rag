@@ -826,6 +826,33 @@ class MCPConnectionProposal(Base):
     connection_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
 
 
+class WorkspacePlugin(Base):
+    __tablename__ = "workspace_plugins"
+    __table_args__ = (UniqueConstraint("owner_id", "package_id", name="uq_workspace_plugin_package"),)
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    package_id: Mapped[str] = mapped_column(String(64))
+    manifest: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+    files: Mapped[dict] = mapped_column(JSON)
+    bindings: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class WorkspacePluginPreview(Base):
+    __tablename__ = "workspace_plugin_previews"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    manifest: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+    paths: Mapped[list] = mapped_column(JSON)
+    source_path: Mapped[str | None] = mapped_column(Text)
+    archive: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    plugin_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ConversationEvent(Base):
     __tablename__ = "conversation_events"
     request_id: Mapped[UUID] = mapped_column(ForeignKey("conversation_executions.request_id"), primary_key=True)
