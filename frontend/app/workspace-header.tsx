@@ -15,19 +15,19 @@ export function WorkspaceHeader({ title, context, actions, titleContent }: {
 }) {
   const openNavigation = useUiStore((state) => state.setSidebarOpen);
   return <><header className="workspace-header">
-    <Tooltip content="鎵撳紑瀵艰埅">
+    <Tooltip content="打开导航">
       <button className="icon-button mobile-only" data-workspace-menu
-        aria-label="鎵撳紑瀵艰埅" aria-haspopup="dialog"
-        onClick={() => openNavigation(true)}><Menu size={19} /></button>
+        aria-label="打开导航" aria-haspopup="dialog"
+        onClick={() => openNavigation(true)}><Menu size={19} aria-hidden="true" /></button>
     </Tooltip>
     <div className="workspace-header-title">
       {titleContent ?? <Tooltip content={title}><h1 tabIndex={0}>{title}</h1></Tooltip>}
       {context && <span className="workspace-header-context">{context}</span>}
     </div>
-    {/* 涓獎灞忎笂涓嬫枃闈㈡澘鏀惰繘鎶藉眽鍚庯紝鏍囬鏍忎繚鐣欎竴涓叆鍙ｏ紱瀹藉睆鐢?CSS 闅愯棌銆?*/}
+    {/* 中窄屏把上下文面板收进抽屉后，标题栏保留一个入口；宽屏由 CSS 隐藏。 */}
     <button className="icon-button workspace-pane-trigger" data-pane-trigger
-      aria-label="鎵撳紑褰撳墠鍖哄煙瀵艰埅" aria-haspopup="dialog"
-      onClick={() => openNavigation(true)}><PanelLeft size={18} /></button>
+      aria-label="打开当前区域导航" aria-haspopup="dialog"
+      onClick={() => openNavigation(true)}><PanelLeft size={18} aria-hidden="true" /></button>
     {actions && <div className="workspace-header-actions">{actions}</div>}
   </header><SiteAnnouncementBanner /></>;
 }
@@ -35,17 +35,22 @@ export function WorkspaceHeader({ title, context, actions, titleContent }: {
 type WorkspaceSkeletonVariant = "list" | "cards" | "messages";
 
 /**
- * 宸ヤ綔鍙板尯鍩熺骇鍔犺浇楠ㄦ灦銆? *
- * 涓夌褰㈡€佸悇鑷创鍚堢湡瀹炲唴瀹圭殑鎺掑竷锛歚list` 瀵瑰簲甯﹀浘鏍?+ 涓よ鏂囨湰鐨勮鍒楄〃锛? * `cards` 澶嶇敤鐭ヨ瘑搴撳崱鐗囩殑 206px 鍗￠珮涓庝笁鍒楁爡鏍硷紝`messages` 瀵瑰簲瀵硅瘽娑堟伅鍧椼€? * 楠ㄦ灦鍧楄嚜韬杈呭姪鎶€鏈殣钘忥紝鍔犺浇鐘舵€佺敱瀹瑰櫒鐨?`aria-busy` 涓庝竴娈?`role="status"`
- * 鏂囨湰琛ㄨ揪锛岄伩鍏嶆爣绛句笌闅愯棌鏂囨湰閲嶅鎾姤銆? *
+ * 工作台区域级加载骨架。
+ *
+ * 三种形态各自贴合真实内容的排布：`list` 对应带图标 + 两行文本的行列列表；
+ * `cards` 复用知识库卡片的 206px 卡高与三列栅格，`messages` 对应对话消息块。
+ * 骨架块自身对辅助技术隐藏，加载状态由容器的 `aria-busy` 与一段 `role="status"`
+ * 文本表达，避免标签与隐藏文本重复播报。
+ *
  * Args:
- *   variant: 楠ㄦ灦褰㈡€侊紝榛樿 `list`銆? *
+ *   variant: 骨架形态，默认 `list`。
+ *
  * Examples:
  *   <WorkspaceSkeleton variant="cards" />
  */
 export function WorkspaceSkeleton({ variant = "list" }: { variant?: WorkspaceSkeletonVariant }) {
   return <div className={`workspace-skeleton workspace-skeleton-${variant}`} aria-busy="true">
-    <span className="sr-only" role="status">姝ｅ湪鍔犺浇</span>
+    <span className="sr-only" role="status">正在加载</span>
     {variant === "cards" && Array.from({ length: 3 }, (_, index) => (
       <div className="workspace-skeleton-card" aria-hidden="true" key={index}>
         <Skeleton width={40} height={40} radius={8} />
