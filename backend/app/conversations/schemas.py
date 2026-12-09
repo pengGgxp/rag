@@ -8,7 +8,6 @@ class ExtensionSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     skill_ids: list[UUID] = Field(default_factory=list)
     mcp_server_ids: list[UUID] = Field(default_factory=list)
-    question_workbench: bool = False
 
 
 class ConversationCreate(ExtensionSelection):

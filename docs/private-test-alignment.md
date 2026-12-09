@@ -6,6 +6,12 @@
 > `https://zk.str1ct.top/`。
 > 本文中的旧测试域名、目录及验收结果不代表当前服务器状态；
 > 当前部署目标见 [测试发布文档](../deploy/testing/README.md)。
+>
+> 题库接入已改为独立插件（Skill + CLI）运行，不属于知库内置业务；知库
+> 后端的旧站登录/来源桥接及其四个兼容端点也已删除。文中 2026-11-17 的
+> “题库不启用”和四个 `QUESTION_WORKBENCH_*` 键都是当时内置工具/旧站桥接
+> 的历史记录，不代表当前契约。当前测试环境不要求任何题库桥接配置，发布
+> 健康也不再探测旧站。
 
 ## 目标与边界
 
@@ -13,7 +19,7 @@
 服务配置对齐生产，让用户通过约定域名验收真实流程。
 范围包括配置盘点、测试端备份、导入重加密、域名来源校验、资源和浏览器验证。
 不修改生产容器或业务数据，不创建真实支付订单、不发通知、不追加收费模型或沙箱调用。
-题库按用户 2026-11-17 的明确要求不启用。
+题库按用户 2026-11-17 的明确要求不启用（指当时内置题库工具）。
 
 验收标准为配置差异可核对、独立数据边界保留、登录至成果的实际流程可用。
 验证分为逐键比较、凭据解密检查、源站 API 行为、OSS 真实读写和 Playwright
@@ -66,14 +72,14 @@ WORKSPACE_RUNNER_IMAGE WORKSPACE_FILE_RETENTION_DAYS WORKSPACE_FILE_QUOTA_MB
 CONFIG_CONTRACT DEPLOYMENT_ROLLBACK
 ```
 
-环境配置 14 个差异键：
+环境配置 14 个差异键（2026-11-17 当时口径；下列 `QUESTION_WORKBENCH_*` 键现已随桥接删除，仅作历史记录）：
 
 | 键 | 差异原因及实际影响 |
 | --- | --- |
 | `DATABASE_URL` | 独立测试数据库，不复制生产连接 |
 | `S3_ENDPOINT` | 未连接生产内网旧 S3；保留本地默认值。当前活动存储为数据库配置的 OSS，不走旧 S3 |
 | `MCP_CREDENTIAL_KEY` | 独立凭据加密密钥，8 个连接已重加密且可解密 |
-| `QUESTION_WORKBENCH_URL`、`QUESTION_WORKBENCH_API_URL`、`QUESTION_WORKBENCH_SECRET` | 用户要求不启用题库，三项均为空；测试用户题库权限关闭 |
+| `QUESTION_WORKBENCH_URL`、`QUESTION_WORKBENCH_SECRET` | 历史记录：当时用户要求不启用题库，两项均为空，测试用户题库权限关闭；桥接删除后这些键不再被读取 |
 | `FRONTEND_URL`、`API_PUBLIC_URL` | 使用测试主站 `https://test.zk.moonlitstarway.top` 和同源 `/api`，HTTP 80 跳转到 HTTPS；支付 HTTPS 条件已满足 |
 | `PREVIEW_DOMAIN` | 使用 `test-zk-preview.moonlitstarway.top`；已接通独立证书和 HTTPS 网关 |
 | `AUTH_SECRET_KEY`、`SITE_CONFIG_ENCRYPTION_KEY`、`DEPLOY_CONTROL_TOKEN` | 测试独立密钥；数据库配置已重加密，生产密钥不复用 |
@@ -96,7 +102,7 @@ Redis 连接字符串相同，但所在 Compose 网络、服务实例和卷独�
 | 资源权限与删除 | 匿名下载 401；删除 204；删除后下载 404；本轮测试文件已删除 |
 | 配置凭据 | 搜索、SMTP、微信、云电脑、存储、模型连接和支付凭据在测试端可解密 |
 | 预览鉴权 | 网关对未授权访问及无效票据返回 401 |
-| 题库 | 状态接口 200，入口和工具均未启用，符合用户最新要求 |
+| 题库 | 历史记录：当时内置入口和工具未启用，符合用户当时要求；旧站登录/来源兼容端点后续已随桥接删除，当前不再提供 |
 | 新域名公网登录 | `http://test.zk.moonlitstarway.top` 真实浏览器密码登录 200，知识库首页正常，刷新后会话和知识库接口 200；页面和静态资源 200，错误 Origin 登录 403，公开 internal 路径 404 |
 | 预览 HTTPS | 独立 Let's Encrypt 泛域名证书已签发并安装，有效期至 2027-02-15；外部 curl 及 Playwright 均通过证书校验，缺少授权和无效票据返回 401 |
 | 主站 HTTPS | 独立证书有效期至 2027-02-15，HTTP 308 保留路径及查询参数；HTTPS 重新登录与刷新通过，Cookie Secure/HttpOnly=true；主站模拟自动续期和重载钩子通过 |

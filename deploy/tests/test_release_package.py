@@ -47,7 +47,8 @@ class ReleasePackageTests(unittest.TestCase):
             source = Path(__file__).resolve().parents[1]
             for name in (
                 "compose.production.yml", "check_health.py", "deploy_release.py", "payment_proxy.py",
-                "alembic_head.py", "run_release.sh", "bootstrap.sh", "maintenance.py",
+                "alembic_head.py", "alembic_protection.py", "run_release.sh",
+                "bootstrap.sh", "maintenance.py",
                 "prune_registry.py", "validate_config.py", "app.env.example",
                 "deployment.env.example", "production.env.reference.md",
             ):
@@ -84,7 +85,12 @@ class ReleasePackageTests(unittest.TestCase):
             self.assertTrue((output / "zhiku-v1.2.3.tar.gz.sha256").is_file())
             with tarfile.open(archive, "r:gz") as handle:
                 names = set(handle.getnames())
-                for name in ("bin/deploy-release", "run_release.sh", "bootstrap.sh"):
+                for name in (
+                    "bin/deploy-release",
+                    "bin/rollback",
+                    "run_release.sh",
+                    "bootstrap.sh",
+                ):
                     self.assertNotIn(b"\r", handle.extractfile(name).read())
             self.assertTrue(
                 {"release.json", "SHA256SUMS", "compose.yml", "nginx/http-preview.conf"}

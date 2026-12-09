@@ -20,6 +20,7 @@ COPIES = {
     "deploy_release.py": "deploy_release.py",
     "payment_proxy.py": "payment_proxy.py",
     "alembic_head.py": "alembic_head.py",
+    "alembic_protection.py": "alembic_protection.py",
     "run_release.sh": "run_release.sh",
     "bootstrap.sh": "bootstrap.sh",
     "maintenance.py": "maintenance.py",

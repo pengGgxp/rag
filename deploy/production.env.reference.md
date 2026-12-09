@@ -9,13 +9,12 @@
 | 配置层 | 位置 | 谁维护 | 用途 |
 | --- | --- | --- | --- |
 | 后端运行变量 | `/opt/zhiku/config/app.env` | 服务器运维 | API、Worker、预览 Worker 和预览网关读取 |
-| 题库桥接密钥 | `/opt/zhiku/config/.env.question-workbench` | 服务器运维 | 题库工作台与知库服务之间认证；与 `app.env` 分开 |
 | Compose 发布变量 | 每个 release 的 `.env.release` | 发布器自动生成 | 镜像 digest、PostgreSQL/RustFS 启动参数、版本与迁移参数 |
 | Web 构建参数 | 构建 Web 镜像时的 `NEXT_PUBLIC_API_URL` | 本地构建命令或 CI | 编译进前端 bundle 的 API 地址；不是后端功能开关 |
 | 产品后台配置 | PostgreSQL 中的版本化站点配置 | 站点管理员 | 模型、存储、云电脑、搜索和商业价格等动态配置 |
 
-`app.env`、`.env.question-workbench` 和 `.env.release` 均为受保护文件，
-权限应为 `600`。真实值不应提交 Git、发在聊天或写入发布记录。
+`app.env` 和 `.env.release` 均为受保护文件，权限应为 `600`。真实值不应
+提交 Git、发在聊天或写入发布记录。
 `deployment.env.example` 只供 Compose 静态解析和配置契约验证，不能拿来
 替代线上 `.env.release`，也不能把它复制成第二份人工维护的密钥文件。
 
@@ -28,6 +27,8 @@
 - **可选**：代码有默认值，省略不应导致发布失败。
 - **历史兼容**：由 `Settings` 读取，但当前正式入口可能已改为后台数据库配置；
   不要仅因模板中存在就误认为线上功能依赖它。
+- **旧站遗留**：历史服务器文件里可能仍保留，但活跃 release 不再读取、生成
+  或下发；发布器只从生成物中剥离。
 - **派生**：发布器按 release 信息写入，不应由运维手动设置。
 
 | 变量 | 状态 | 对应功能 / 用途 |
@@ -105,18 +106,26 @@
 | `WORKSPACE_RUNNER_IMAGE` | 历史兼容 | 本地 Docker 执行器镜像默认值；当前云电脑模板由后台配置。 |
 | `WORKSPACE_FILE_RETENTION_DAYS` | 历史兼容 | 旧执行器文件保留期，默认 3 天。 |
 | `WORKSPACE_FILE_QUOTA_MB` | 历史兼容 | 旧执行器文件配额，默认 500 MB。 |
-| `QUESTION_WORKBENCH_URL` | 可选 | 题库工作台公网地址，默认 `https://q.str1ct.top`。 |
-| `QUESTION_WORKBENCH_API_URL` | 可选 | 题库服务内网 API 地址，默认 `http://question-workbench-api:8100`。 |
-| `QUESTION_WORKBENCH_SECRET` | 独立文件 | 题库桥接 Bearer 密钥，放在 `.env.question-workbench`，不得复制到 `app.env`。 |
+| `QUESTION_WORKBENCH_URL` | 旧站遗留（已剥离） | 旧站桥接已从后端删除。服务器原文件或回滚归档可保留；发布器不会写入活跃 release，也不传给任何服务。 |
+| `QUESTION_WORKBENCH_API_URL` | 旧站遗留（已剥离） | 历史题库业务 API 地址。发布器不会写入活跃 release，也不传给任何服务；健康检查不再读取。 |
+| `QUESTION_WORKBENCH_SECRET` | 旧站遗留（已剥离） | 历史旧站桥接 Bearer 密钥。不得复制到活跃 `app.env`；发布器从生成物剥离，原服务器文件保持不动。 |
 | `S3_ENDPOINT` | 历史兼容 | 本地 RustFS/S3 兼容连接地址，默认 `http://localhost:9000`；正式存储连接由后台配置。 |
 | `S3_ACCESS_KEY` | 历史兼容 | 本地 RustFS/S3 兼容访问密钥。 |
 | `S3_SECRET_KEY` | 历史兼容 | 本地 RustFS/S3 兼容密钥。 |
 | `S3_BUCKET` | 历史兼容 | 本地对象存储桶名，默认 `rag-documents`。 |
 | `S3_REGION` | 历史兼容 | 本地对象存储区域，默认 `us-east-1`。 |
 
-模板包含全部后端 `Settings` 字段，是可审计目录；**不是所有键都必须新增到
-线上文件**。运行期采用代码默认值的可选键可以省略，已保存到数据库的后台
-配置不应再复制进环境文件。
+模板包含全部当前后端 `Settings` 字段，是可审计目录；
+**不是所有键都必须新增到线上文件**。运行期采用代码默认值的可选键可以省略，
+已保存到数据库的后台配置不应再复制进环境文件。
+
+旧站桥接已从知库删除，活跃 release 不再生成、迁移或挂载
+`.env.question-workbench`。服务器 `app.env` 中若仍有三个历史
+`QUESTION_WORKBENCH_*` 键，发布器只把它们从 release 的 `app.env` 和
+`.env.release` 生成物中剥离，原服务器文件和历史归档保持不动。任何 compose
+服务都不得挂载该文件或接收这三个键；健康检查不再探测旧站，也不再输出
+`question_workbench` 状态或接受 `--require-question-workbench`。题库通过
+独立插件（Skill + CLI）运行，不是知库内置业务。
 
 ## Compose 发布器变量
 
@@ -155,9 +164,14 @@ Web 镜像构建时的值匹配。该变量在这里用于发布一致性校验�
 ## 线上核对与审计
 
 2026-11-11 通过服务器只读查询确认：基础 `app.env` 有 35 个键，权限为
-`600`；题库桥接密钥在独立 `600` 文件中。部分模板键未显式出现在基础文件
-里，但其中包括有代码默认值的可选配置和发布派生配置；不能据此断言对应功能
-缺失。没有修改线上配置。
+`600`；当时题库桥接密钥在独立 `600` 文件中。部分模板键未显式出现在基础
+文件里，但其中包括有代码默认值的可选配置和发布派生配置；不能据此断言
+对应功能缺失。没有修改线上配置。
+
+2026-12-08 起，三个历史 `QUESTION_WORKBENCH_*` 键都不属于 `app.env` 模板。
+服务器可以完全没有 `.env.question-workbench`；审计会把这些键作为旧站遗留
+项处理，不列为 `app.env` 缺失项。旧文件里仍有这些键时，审计只在
+`legacy_workbench_in_app` 中提示，不要求清理线上原文件。
 
 新 release 部署后可以只输出变量名与缺失项，不输出值：
 

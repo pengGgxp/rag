@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>题库工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <h1>题库工作台</h1>
+        <p id="status-line" class="muted">正在连接服务…</p>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="refresh-button" class="ghost">刷新</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel panel-wide" aria-labelledby="questions-heading">
+        <div class="panel-head">
+          <h2 id="questions-heading">题目</h2>
+          <span id="question-count" class="badge">0 题</span>
+        </div>
+
+        <form id="search-form" class="search-row" role="search">
+          <label class="sr-only" for="search-input">检索题目</label>
+          <input id="search-input" type="search" autocomplete="off"
+                 placeholder="输入关键词，例如：勾股定理（回车检索）">
+          <label class="sr-only" for="difficulty-filter">难度筛选</label>
+          <select id="difficulty-filter" aria-label="难度筛选">
+            <option value="">全部难度</option>
+            <option value="1">难度 1</option>
+            <option value="2">难度 2</option>
+            <option value="3">难度 3</option>
+            <option value="4">难度 4</option>
+            <option value="5">难度 5</option>
+          </select>
+          <button type="submit" class="primary">检索</button>
+          <button type="button" id="new-question-button">新建题目</button>
+        </form>
+
+        <p id="list-message" class="muted" role="status" aria-live="polite"></p>
+        <ul id="question-list" class="question-list"></ul>
+
+        <div class="pager" id="pager" hidden>
+          <button type="button" id="prev-page" class="ghost">上一页</button>
+          <span id="page-label" class="muted">第 1 页</span>
+          <button type="button" id="next-page" class="ghost">下一页</button>
+        </div>
+      </section>
+
+      <section id="editor-panel" class="panel" aria-labelledby="editor-heading" hidden>
+        <div class="panel-head">
+          <h2 id="editor-heading">新建题目</h2>
+          <span id="editor-version" class="badge" hidden></span>
+        </div>
+        <form id="editor-form">
+          <input type="hidden" id="editor-id">
+          <div class="field">
+            <label for="field-title">标题（可选）</label>
+            <input id="field-title" maxlength="200" placeholder="留空时从题干首行推导">
+          </div>
+          <div class="field">
+            <label for="field-stem">题干 <span class="required" aria-hidden="true">*</span></label>
+            <textarea id="field-stem" rows="5" required placeholder="粘贴或输入题目正文"></textarea>
+          </div>
+          <div class="field">
+            <label for="field-answer">答案</label>
+            <textarea id="field-answer" rows="3"></textarea>
+          </div>
+          <div class="field">
+            <label for="field-analysis">解析</label>
+            <textarea id="field-analysis" rows="3"></textarea>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="field-tags">标签（逗号分隔）</label>
+              <input id="field-tags" placeholder="数学,几何">
+            </div>
+            <div class="field field-narrow">
+              <label for="field-difficulty">难度</label>
+              <select id="field-difficulty">
+                <option value="">未设置</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="field-source">来源</label>
+            <input id="field-source" placeholder="例如：八年级数学讲义 第 12 页">
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="primary" id="save-question-button">保存</button>
+            <button type="button" id="cancel-edit-button" class="ghost">取消</button>
+          </div>
+          <p id="editor-message" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="papers-heading">
+        <div class="panel-head">
+          <h2 id="papers-heading">试卷</h2>
+          <span id="selected-count" class="badge">已选 0 题</span>
+        </div>
+        <p class="muted hint">在左侧勾选题目后生成不可变快照。之后修改题目，不会改变已生成的试卷。</p>
+        <form id="paper-form">
+          <div class="field">
+            <label for="paper-title">试卷标题 <span class="required" aria-hidden="true">*</span></label>
+            <input id="paper-title" maxlength="200" placeholder="例如：八年级数学期中测试">
+          </div>
+          <div class="field">
+            <label for="paper-instructions">考试说明（可选）</label>
+            <textarea id="paper-instructions" rows="2"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="primary">生成试卷快照</button>
+            <button type="button" id="clear-selection-button" class="ghost">清空选择</button>
+          </div>
+          <p id="paper-message" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+
+        <h3 class="subheading">已生成</h3>
+        <ul id="paper-list" class="paper-list"></ul>
+      </section>
+    </main>
+
+    <footer class="footer muted">数据保存在当前工作区的插件目录内。</footer>
+  </div>
+
+  <dialog id="paper-dialog" class="dialog">
+    <form method="dialog" class="dialog-head">
+      <h3 id="paper-dialog-title">试卷快照</h3>
+      <button type="submit" class="ghost">关闭</button>
+    </form>
+    <pre id="paper-dialog-body"></pre>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -63,11 +63,10 @@ class BrowserRequestGuard:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        # Signed callbacks and the narrowly authenticated workbench service bridge are not browser requests.
+        # 支付签名回调和部署控制请求不是浏览器请求。
         payment_callback = scope.get("path") in ("/payments/zhifux/notify", "/payments/ezfp/notify") and scope.get("method") == "POST"
-        workbench_service = scope.get("path") in ("/question-workbench/exchange", "/question-workbench/introspect") and scope.get("method") == "POST"
         deploy_control = scope.get("path", "").startswith("/internal/deploy/")
-        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD", "OPTIONS") and not payment_callback and not workbench_service and not deploy_control:
+        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD", "OPTIONS") and not payment_callback and not deploy_control:
             headers = dict(scope["headers"])
             settings = get_settings()
             origin = headers.get(b"origin", b"").decode()

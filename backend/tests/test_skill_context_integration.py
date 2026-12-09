@@ -51,7 +51,7 @@ def test_tool_grant_changes_do_not_destroy_past_observations(scope_case, field, 
     assert db.get(ContextCheckpoint, state.checkpoint_id).window_id == window
 
 
-@pytest.mark.parametrize("field,value", [("mcp_server_ids", ["other-selection"]), ("question_workbench", True)])
+@pytest.mark.parametrize("field,value", [("mcp_server_ids", ["other-selection"]), ("skill_ids", ["other-selection"])])
 def test_tool_selection_is_not_a_lease_on_conversation_memory(scope_case, field, value):
     db, store, _, conversation, _ = scope_case
     window, handoff = checkpoint(scope_case)

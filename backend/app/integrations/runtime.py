@@ -1,4 +1,4 @@
-"""Workspace file tools, application methods and authorized remote tools."""
+"""装配当前会话的工作区文件、图片、云电脑、知识库、文档和 MCP 工具。"""
 import json
 from dataclasses import dataclass
 from uuid import UUID
@@ -13,7 +13,6 @@ from sqlalchemy import select
 from app.integrations import mcp_client
 from app.models import MCPServer
 from app.skills.personal import owned
-from app.skills.catalog import LOAD_SKILL
 from app.files.workspace import FILE_TOOL_ERRORS, tool_definitions, execute_tool
 from app.files.image_reading import read_image
 from app.infra.config import get_settings
@@ -42,7 +41,7 @@ class ImageToolResult:
 
 class ExtensionRuntime:
     def __init__(self, factory, access, skill_ids=(), server_ids=(), message_id=None, request_id=None,
-                 question_workbench=False, provider_config=None):
+                 provider_config=None):
         self.factory, self.access = factory, access
         self.skills = []
         self.message_id, self.request_id = message_id, request_id
@@ -104,16 +103,6 @@ class ExtensionRuntime:
         self.versions.append(("knowledge-base-tools", 1))
         self.versions.append(("conversation-documents", 1))
         self.versions.sort()
-        from app.integrations.question_workbench import Runtime, TOOLS
-        self.question_workbench = Runtime(factory, access, question_workbench, request_id, message_id)
-        if self.question_workbench.version:
-            if not any(item["function"]["name"] == "load_skill" for item in self.tools):
-                self.tools.append(LOAD_SKILL)
-            self.tools.extend(TOOLS)
-            self.skills.append({"id": "question-workbench", "name": "教师出题", "description": "依据授权资料出题、保存到题目工作台并组卷导出", "version": 1, "source": "application"})
-            self.versions.extend([(item["function"]["name"], self.question_workbench.version) for item in TOOLS])
-            self.versions.append(("question-workbench", self.question_workbench.version))
-            self.versions.sort()
 
     def _image_local_loader(self, path, check_active, call_id, computer_id, **execution):
         from app.cloud_computer.runtime import execute_image, tool_request_id
@@ -147,11 +136,6 @@ class ExtensionRuntime:
         from app.conversations.documents import LABELS as DOCUMENT_LABELS
         if name in DOCUMENT_LABELS:
             return DOCUMENT_LABELS[name]
-        from app.integrations.question_workbench import LABELS
-        if name in LABELS:
-            return LABELS[name]
-        if name == "load_skill" and isinstance(arguments, dict) and arguments.get("skill_id") == "question-workbench":
-            return "使用「教师出题」"
         binding = self.bindings.get(name)
         if name in self.workspace_tool_names:
             return {"get_workspace_file_link": "获取文件链接", "list_files": "查看工作区", "read_file": "读取文件", "read_image": "查看图片", "write_file": "生成文件",
@@ -217,18 +201,6 @@ class ExtensionRuntime:
                 return {"error": public_error(error.detail), "error_code": "document_save", "status_code": error.status_code}
             except Exception:
                 return {"error": "保存结果尚未确认，请查询已有任务后再试", "uncertain": True, "error_code": "document_save"}
-        from app.integrations.question_workbench import LABELS, METHOD
-        if name in LABELS or name == "load_skill" and isinstance(arguments, dict) and arguments.get("skill_id") == "question-workbench":
-            try:
-                with self.factory() as db:
-                    self.question_workbench.check(db)
-                if name == "load_skill":
-                    return {"name": "教师出题", "instructions": METHOD, "version": 1}
-                result = self.question_workbench.execute(name, arguments, check_active, call_id=call_id,
-                    agent_tool_execution_id=agent_tool_execution_id)
-                return {**result, "_extension": {"tool": name, "version": self.question_workbench.version}}
-            except HTTPException as error:
-                return {"error": public_error(error.detail) if error.status_code in (403, 404) else "题目工作台操作未完成"}
         if name not in self.bindings:
             if name in {item["function"]["name"] for item in tool_definitions()}:
                 if name == "read_image" and not (

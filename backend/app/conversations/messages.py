@@ -87,7 +87,6 @@ def conversation_read(conversation: Conversation, detail=False) -> dict:
         "active_request_id": str(conversation.active_request_id) if conversation.active_request_id else None,
         "skill_ids": conversation.skill_ids if conversation.extensions_initialized else [],
         "mcp_server_ids": conversation.mcp_server_ids if conversation.extensions_initialized else [],
-        "question_workbench": conversation.question_workbench,
         "created_at": conversation.created_at.isoformat(),
         "updated_at": conversation.updated_at.isoformat(),
     }

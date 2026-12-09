@@ -1,9 +1,0 @@
-# Append to the active release's existing Compose files.
-# Store QUESTION_WORKBENCH_SECRET in the protected service env file.
-services:
-  api:
-    env_file:
-      - .env.question-workbench
-    environment:
-      QUESTION_WORKBENCH_URL: https://q.str1ct.top
-      QUESTION_WORKBENCH_API_URL: http://question-workbench-api:8100

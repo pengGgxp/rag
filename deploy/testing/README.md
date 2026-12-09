@@ -30,6 +30,12 @@
 `https://test.zk.moonlitstarway.top` 和 `*.test-zk-preview.moonlitstarway.top`
 仅作为历史记录保留。
 
+题库已改为独立插件（Skill + CLI）运行，不属于知库内置业务，也不是测试
+环境核心发布的依赖。旧站登录/来源桥接已从 API 删除，测试环境不再生成、
+挂载或验收 `.env.question-workbench`，`QUESTION_WORKBENCH_*` 也不得传递给
+任何服务。服务器原文件和历史归档可以保留作证据，但活跃发布物会剥离这些
+键。旧站是否离线不构成知库核心发布或解耦完成的验收证据。
+
 ## 1. 合并与本地检查
 
 功能 PR 的目标分支选 `test`。合并前在本地执行对应的后端、前端或

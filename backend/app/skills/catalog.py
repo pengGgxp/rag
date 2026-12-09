@@ -1,18 +1,21 @@
-"""保留历史 Skill 包的管理员维护入口与内置工具定义。"""
+"""管理员维护 Skill 包和市场发布状态。"""
 from datetime import datetime, timezone
 from uuid import UUID
 
 import frontmatter
 from sqlalchemy.orm import joinedload
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.infra.db import get_db
 from app.models import SiteSkill, SiteSkillFile
 from app.skills.packages import decode_files, encode_files, review
 from app.skills import files as skill_files
 from app.skills.files import text_content, unzip
+from app.skills.discovery import parse
+from app.skills.market import normalize_skill_name
 from app.identity.site_auth import site_admin
 from app.operations.site_audit import record
 
@@ -26,12 +29,19 @@ class SkillFileWrite(BaseModel):
 
 
 class SkillWrite(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=64)
-    description: str = Field(min_length=1, max_length=1024)
+    description: str = Field(max_length=1024)
     markdown: str = Field(min_length=1)
     enabled: bool = False
+    published: bool = False
+    auto_install_on_signup: bool = False
     files: list[SkillFileWrite] = Field(default_factory=list)
+
+    @field_validator("name", "description", mode="before")
+    @classmethod
+    def strip_metadata(cls, value):
+        return value.strip(" \t\n\r\v\f\u00a0\u3000") if isinstance(value, str) else value
 
 
 class SkillUpdate(SkillWrite):
@@ -49,7 +59,9 @@ class Version(BaseModel):
 
 def read(row, detail=False):
     result = {"id": str(row.id), "name": row.name, "description": row.description,
-              "enabled": row.enabled, "version": row.version, "updated_at": row.updated_at}
+              "enabled": row.enabled, "published": row.market_name_key is not None,
+              "auto_install_on_signup": row.auto_install_on_signup,
+              "version": row.version, "updated_at": row.updated_at}
     if detail:
         result["markdown"] = row.markdown
         files = {item.path: item.content for item in row.files}
@@ -67,6 +79,7 @@ def find(db, identifier, lock=False):
 
 @router.get("")
 def listing(q: str = Query(default="", max_length=200), enabled: bool | None = None,
+            published: bool | None = None,
             page: int = Query(default=1, ge=1), page_size: int = Query(default=25, ge=1, le=100),
             db=Depends(get_db), actor=Depends(site_admin)):
     filters = []
@@ -74,6 +87,8 @@ def listing(q: str = Query(default="", max_length=200), enabled: bool | None = N
         filters.append(SiteSkill.name.icontains(q.strip(), autoescape=True))
     if enabled is not None:
         filters.append(SiteSkill.enabled == enabled)
+    if published is not None:
+        filters.append(SiteSkill.market_name_key.is_not(None) if published else SiteSkill.market_name_key.is_(None))
     total = db.scalar(select(func.count()).select_from(SiteSkill).where(*filters))
     rows = db.scalars(select(SiteSkill).where(*filters).order_by(SiteSkill.created_at.desc(), SiteSkill.id)
                       .offset((page - 1) * page_size).limit(page_size))
@@ -94,7 +109,7 @@ async def import_markdown(file: UploadFile = File(...), actor=Depends(site_admin
         if skill_text is None:
             raise ValueError("SKILL.md must be UTF-8 text")
         post = frontmatter.loads(skill_text.lstrip("\ufeff"))
-        markdown = post.content
+        markdown = skill_text
         resources = {path: content for path, content in files.items() if path != "SKILL.md"}
         package_review = review(files)
         return ImportedSkill(name=post.get("name") or folder or (file.filename or "SKILL.md").rsplit("/", 1)[-1].rsplit(".", 1)[0],
@@ -117,17 +132,42 @@ def review_package(payload: SkillPackageReview, actor=Depends(site_admin)):
     return review(decode_files(payload.files, payload.markdown))
 
 
+def publication_key(payload, published, package_review):
+    """上架必须使用有效清单且名称匹配，不改写上传正文。"""
+    if (published or payload.enabled) and not package_review["can_enable"]:
+        raise HTTPException(422, detail={"message": "请先处理 Skill 包检查中的问题", "issues": package_review["issues"]})
+    if not published:
+        return None
+    metadata = parse(payload.markdown, "SKILL.md")
+    name = normalize_skill_name(payload.name)
+    if not name or metadata.get("manifest_error") or normalize_skill_name(metadata.get("name")) != name:
+        raise HTTPException(422, "上架前请在 SKILL.md 的 YAML 前言填写与展示名称一致的 name")
+    return name
+
+
+def flush_market_name(db):
+    """数据库唯一约束负责并发上架；只转换该约束的冲突。"""
+    try:
+        db.flush()
+    except IntegrityError as error:
+        original = error.orig
+        constraint = getattr(getattr(original, "diag", None), "constraint_name", None)
+        if constraint == "uq_site_skills_market_name_key" or str(original) == "UNIQUE constraint failed: site_skills.market_name_key":
+            db.rollback()
+            raise HTTPException(409, detail={"code": "market_name_conflict", "message": "市场已有同名 Skill，请先下架旧包或修改名称"}) from None
+        raise
+
+
 @router.post("", status_code=201)
 def create(payload: SkillWrite, request: Request, db=Depends(get_db), actor=Depends(site_admin)):
     files = decode_files(payload.files, payload.markdown)
     package_review = review(files)
-    if payload.enabled and not package_review["can_enable"]:
-        raise HTTPException(422, detail={"message": "Skill 包含需要处理的安全问题", "issues": package_review["issues"]})
-    values = payload.model_dump(exclude={"files"})
-    row = SiteSkill(**values, created_by=actor.id, updated_by=actor.id,
+    key = publication_key(payload, payload.published, package_review)
+    values = payload.model_dump(exclude={"files", "published"})
+    row = SiteSkill(**values, market_name_key=key, created_by=actor.id, updated_by=actor.id,
                     files=[SiteSkillFile(path=path, content=content) for path, content in files.items() if path != "SKILL.md"])
     db.add(row)
-    db.flush()
+    flush_market_name(db)
     record(db, actor, "site.skill_created", "site_skill", row.id, request=request,
            details={"fields": list(type(payload).model_fields), "version": row.version})
     db.commit()
@@ -150,10 +190,15 @@ def update(identifier: UUID, payload: SkillUpdate, request: Request,
         raise HTTPException(409, "Skill 已更新，请重新加载后再保存")
     files = decode_files(payload.files, payload.markdown)
     package_review = review(files)
-    if payload.enabled and not package_review["can_enable"]:
-        raise HTTPException(422, detail={"message": "Skill 包含需要处理的安全问题", "issues": package_review["issues"]})
-    fields = payload.model_dump(exclude={"version", "files"})
+    published = payload.published if "published" in payload.model_fields_set else row.market_name_key is not None
+    key = publication_key(payload, published, package_review)
+    fields = payload.model_dump(exclude={"version", "files", "published"})
+    if "auto_install_on_signup" not in payload.model_fields_set:
+        fields.pop("auto_install_on_signup")
     changed = [key for key, value in fields.items() if getattr(row, key) != value]
+    if key != row.market_name_key:
+        changed.append("published")
+    row.market_name_key = key
     previous = {item.path: item for item in row.files}
     if {path: item.content for path, item in previous.items()} != {path: content for path, content in files.items() if path != "SKILL.md"}:
         changed.append("files")
@@ -168,6 +213,7 @@ def update(identifier: UUID, payload: SkillUpdate, request: Request,
     row.files = resources
     row.version += 1
     row.updated_by, row.updated_at = actor.id, datetime.now(timezone.utc)
+    flush_market_name(db)
     record(db, actor, "site.skill_updated", "site_skill", row.id, request=request,
            details={"fields": changed, "version": row.version})
     db.commit()
