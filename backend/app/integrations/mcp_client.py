@@ -72,17 +72,16 @@ def _cipher() -> Fernet:
         raise MCPError("连接暂不可用，请联系管理员检查加密配置") from exc
 
 
+def valid_header_name(name: str) -> bool:
+    return bool(re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)) and name.lower() not in {
+        "host", "cookie", "content-type", "content-length", "accept",
+        "connection", "transfer-encoding", "proxy-authorization",
+    } and not name.lower().startswith(("mcp-", "proxy-", "x-forwarded-"))
+
+
 def encrypt_headers(headers: dict[str, str]) -> str | None:
     for name, value in headers.items():
-        if (
-            not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)
-            or name.lower() in {
-                "host", "cookie", "content-type", "content-length", "accept",
-                "connection", "transfer-encoding", "proxy-authorization",
-            }
-            or name.lower().startswith(("mcp-", "proxy-", "x-forwarded-"))
-            or any(ord(char) < 32 or ord(char) > 126 for char in value)
-        ):
+        if not valid_header_name(name) or any(ord(char) < 32 or ord(char) > 126 for char in value):
             raise MCPError("认证请求头名称或内容不合法")
     if not headers:
         return None

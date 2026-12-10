@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
-import { Download, Loader2, RefreshCw, Store } from "lucide-react";
+import { Check, Download, Loader2, RefreshCw, Store } from "lucide-react";
+import { LayoutGroup } from "motion/react";
+import { useMotionTokens, useShouldReduceMotion } from "@animate-ui/react/utils/motion";
 import { ApiError, request } from "../../../app/api";
 import type { SkillManifest } from "../../../app/extensions/skill-catalog";
 import { Modal } from "../../../app/modal";
 import { bytes } from "../../../app/storage-types";
 import { WorkspaceSkeleton } from "../../../app/workspace-header";
+import { Motion } from "../../../components/ui/motion";
 import { SearchInput } from "../../../components/ui/search-input";
 import { SKILL_MARKET_PATH, skillDetailHref } from "../extension-list/list-state";
 import { useExtensionList } from "../extension-list/use-extension-list";
@@ -19,7 +22,7 @@ import {
   installFailure,
   installRequestId,
   installedIndex,
-  installedPaths,
+  installedCopies,
   manifestDirectory,
   marketStatusOptions,
   mergeInstalledPaths,
@@ -64,6 +67,8 @@ function directoryLabel(value: string) {
 export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: string }) {
   const market = useExtensionList<MarketSkillSummary[]>(loadMarket);
   const workspace = useExtensionList<SkillManifest[]>(loadWorkspaceSkills);
+  const reducedMotion = useShouldReduceMotion();
+  const { spring } = useMotionTokens();
   const [filters, setFilters] = useState<MarketFilters>({ q: "", status: "" });
   const [installs, setInstalls] = useState<Record<string, InstallState>>({});
   const [additions, setAdditions] = useState<InstallAddition[]>([]);
@@ -158,11 +163,15 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
         onClear={() => setFilters(state => ({ ...state, q: "" }))} />
       {statusKnown && <fieldset className="extension-filters">
         <legend className="sr-only">安装状态</legend>
-        {marketStatusOptions.map(({ value, label }) => <label key={value}>
-          <input className="sr-only" type="radio" name="extension-market-status" value={value}
-            checked={filters.status === value} onChange={() => setFilters(state => ({ ...state, status: value as MarketStatus }))} />
-          <span className="extension-filter-label">{label}</span>
-        </label>)}
+        <LayoutGroup>
+          {marketStatusOptions.map(({ value, label }) => <label key={value}>
+            <input className="sr-only" type="radio" name="extension-market-status" value={value}
+              checked={filters.status === value} onChange={() => setFilters(state => ({ ...state, status: value as MarketStatus }))} />
+            {filters.status === value && <Motion.span className="extension-filter-highlight" aria-hidden="true"
+              layoutId={reducedMotion ? undefined : "extension-market-filter-selected"} transition={spring.selection} />}
+            <span className="extension-filter-label">{label}{filters.status === value && <Check size={12} aria-hidden="true" />}</span>
+          </label>)}
+        </LayoutGroup>
       </fieldset>}
       <div className="extension-refresh-group">
         <button id="extension-refresh-market" className="icon-button extension-refresh" type="button" aria-label="刷新 Skill 市场"
@@ -173,9 +182,9 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
       </div>
     </div>
     {notice && <div className="extension-notice skill-market-notice" role="status">
-      <span>{notice.already ? `「${notice.name}」已在工作区中。` : `已安装「${notice.name}」。`}</span>
+      <span>{notice.already ? `「${notice.name}」已在工作区中，未创建新副本。` : `已把「${notice.name}」复制到工作区。`}</span>
       {notice.directory && <Link href={`/resources?path=${encodeURIComponent(notice.directory)}`}>{notice.directory}</Link>}
-      {notice.manifest && <Link href={skillDetailHref(notice.manifest, returnTo)}>打开 Skill</Link>}
+      {notice.manifest && <Link href={skillDetailHref(notice.manifest, returnTo)}>打开工作区副本</Link>}
     </div>}
     {!statusKnown && workspace.error && <div className="extension-error extension-stale-results skill-market-unknown" role="alert">
       <span>{workspace.error === "access" ? "暂时无法读取工作区 Skill，已安装状态未知。" : "暂时无法确认已安装状态。"}</span>
@@ -192,15 +201,17 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
           <button className="secondary" type="button" onClick={() => void market.reload()}>重试</button>
         </div>}
         <p role="status" className="extension-result-count">
-          {visible.length} 个 Skill<span className="skill-market-note">已安装按工作区中同名 Skill 判断</span>
+          {visible.length} 个 Skill<span className="skill-market-note">市场版本与工作区副本分别维护，「工作区已有同名」不代表内容相同</span>
         </p>
         <div aria-busy={market.loading}>
           {visible.length ? <ul className="extension-list" aria-label="Skill 市场">
             {visible.map((item, position) => {
               const state = installs[item.id];
               const failure = state?.failure ?? null;
-              const paths = installedPaths(item, index);
-              const installed = paths.length > 0;
+              const copies = installedCopies(item, index);
+              const paths = copies.map(copy => copy.directory);
+              const installed = copies.length > 0;
+              const openCopy = copies.find(copy => copy.manifestPath);
               const titleId = `skill-market-title-${position}`;
               return <li key={item.id} className="extension-row skill-market-row">
                 <span className="extension-symbol" aria-hidden="true"><Store size={20} /></span>
@@ -215,9 +226,9 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
                   </div>}
                 </div>
                 <div className="extension-meta skill-market-meta">
-                  {formatMarketVersion(item.version) && <span className="skill-market-version">{formatMarketVersion(item.version)}</span>}
-                   {(statusKnown || installed) && <span className={installed ? "skill-market-tag" : "skill-market-tag skill-market-tag-muted"}>
-                    {installed ? "已安装" : "未安装"}</span>}
+                  {formatMarketVersion(item.version) && <span className="skill-market-version" title={`市场版本 ${formatMarketVersion(item.version)}`}>市场 {formatMarketVersion(item.version)}</span>}
+                  <span className={installed ? "skill-market-tag" : `skill-market-tag skill-market-tag-muted${statusKnown ? "" : " skill-market-tag-unknown"}`}>
+                    {installed ? "工作区已有同名" : statusKnown ? "未安装" : "安装状态未知"}</span>
                   {installed && <ul className="skill-market-paths" aria-label={`${item.name} 的工作区路径`}>
                     {paths.map(path => <li key={path}>
                       <Link href={`/resources?path=${encodeURIComponent(path)}`} title={path}>{path}</Link>
@@ -225,7 +236,10 @@ export function SkillMarketView({ returnTo = SKILL_MARKET_PATH }: { returnTo?: s
                   </ul>}
                 </div>
                 <div className="extension-row-action skill-market-action">
-                   {!installed && <button type="button" className="secondary skill-market-install" disabled={state?.busy || (failure?.refreshMarket && market.refreshing)}
+                    {installed && openCopy && <Link className="text-button skill-market-copy-link"
+                      href={skillDetailHref(openCopy.manifestPath, returnTo)}
+                      title={openCopy.directory ? `打开工作区副本：${openCopy.directory}` : "打开工作区副本"}>打开副本</Link>}
+                    {!installed && <button type="button" className="secondary skill-market-install" disabled={state?.busy || (failure?.refreshMarket && market.refreshing)}
                     aria-label={`安装 ${item.name}`} onClick={() => void install(item)}>
                     {state?.busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
                     {state?.busy ? "正在安装" : "安装"}

@@ -30,7 +30,11 @@ export async function zipSkillFolder(files: File[]) {
   return new File([await writer.close()], "skills.zip", { type: "application/zip" });
 }
 
-export async function uploadSkillPackage(file: File, scope: "agent" | "site") {
+export async function uploadSkillPackage(
+  file: File,
+  scope: "agent" | "site",
+  onProgress?: (completedParts: number, totalParts: number) => void,
+) {
   const root = scope === "site" ? "/site/admin/skills" : "/agent/skills";
   const upload = await request<{ id: string; part_size: number }>(`${root}/uploads`, json({
     filename: file.name,
@@ -39,6 +43,7 @@ export async function uploadSkillPackage(file: File, scope: "agent" | "site") {
   try {
     const count = Math.ceil(file.size / upload.part_size);
     let next = 0;
+    let completed = 0;
     let failure: unknown;
     const worker = async () => {
       while (next < count && !failure) {
@@ -52,6 +57,8 @@ export async function uploadSkillPackage(file: File, scope: "agent" | "site") {
               json({}),
             );
             await put(signed.url, part);
+            completed += 1;
+            onProgress?.(completed, count);
             break;
           } catch (error) {
             if (attempt >= 2) throw error;

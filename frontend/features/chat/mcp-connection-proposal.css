@@ -1,0 +1,28 @@
+.mcp-proposal {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.mcp-proposal-heading { display: flex; align-items: flex-start; gap: 10px; }
+.mcp-proposal-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.mcp-proposal-heading p, .mcp-proposal-hint, .mcp-proposal-error { margin: 4px 0 0; font-size: .875rem; }
+.mcp-proposal-heading p, .mcp-proposal-hint, .mcp-proposal-details dt { color: var(--muted); }
+.mcp-proposal-icon { display: inline-flex; flex: none; padding-top: 2px; }
+.mcp-proposal-error { color: var(--danger); }
+.mcp-proposal-details { display: grid; gap: 6px; margin: 0; font-size: .875rem; }
+.mcp-proposal-details > div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 8px; }
+.mcp-proposal-details dd { margin: 0; overflow-wrap: anywhere; }
+.mcp-proposal-url { direction: ltr; unicode-bidi: isolate; }
+.mcp-proposal-credentials { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.mcp-proposal-credentials legend { font-size: .875rem; font-weight: 600; padding: 0; }
+.mcp-proposal-field { display: grid; gap: 4px; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.mcp-proposal-field input { width: 100%; min-width: 0; }
+.mcp-proposal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mcp-proposal-actions button, .mcp-proposal-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.mcp-proposal .text-button { justify-self: start; }
+@media (max-width: 700px) {
+  .mcp-proposal-actions button, .mcp-proposal-link, .mcp-proposal .text-button, .mcp-proposal-field input { min-height: 44px; }
+}

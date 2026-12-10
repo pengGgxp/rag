@@ -57,6 +57,12 @@ class ExtensionRuntime:
                 from app.skills.presets import try_ensure_presets
                 try_ensure_presets(db, access)
             self.skills = summary(db, access)
+            from app.integrations.plugins.services import discovered_skills
+            try:
+                self.skills.extend(discovered_skills(db, access))
+            except HTTPException as error:
+                if error.status_code in (401, 403):
+                    raise
             for row in db.scalars(select(MCPServer).where(MCPServer.owner_id == access.user_id,
                     MCPServer.account_id == access.user_id,
                     MCPServer.id.in_([UUID(str(item)) for item in server_ids]), MCPServer.enabled.is_(True))):
@@ -98,8 +104,15 @@ class ExtensionRuntime:
             self.tools.extend(image_tools(db, access))
         from app.conversations.documents import TOOLS as DOCUMENT_TOOLS
         from app.knowledge.tools import TOOLS as KNOWLEDGE_TOOLS
+        from app.integrations.mcp_connection_tool import TOOL as MCP_CONNECTION_TOOL
         self.tools.extend(KNOWLEDGE_TOOLS)
         self.tools.extend(DOCUMENT_TOOLS)
+        self.tools.append(MCP_CONNECTION_TOOL)
+        from app.skills.authoring import TOOL as AUTHORING_TOOL, catalog, VERSION as AUTHORING_VERSION
+        from app.integrations.plugins.authoring import TOOL as PLUGIN_PREVIEW_TOOL
+        self.builtin_skills = catalog()
+        self.tools.extend((AUTHORING_TOOL, PLUGIN_PREVIEW_TOOL))
+        self.versions.append(("builtin-authoring", AUTHORING_VERSION))
         self.versions.append(("knowledge-base-tools", 1))
         self.versions.append(("conversation-documents", 1))
         self.versions.sort()
@@ -122,6 +135,14 @@ class ExtensionRuntime:
         return self.mcp_catalog.prepare(messages)
 
     def label(self, name, arguments=None):
+        from app.integrations.plugins.authoring import NAME as PLUGIN_PREVIEW, LABEL
+        if name == PLUGIN_PREVIEW:
+            return LABEL
+        if name == "load_skill":
+            return "读取内置制作指南"
+        from app.integrations.mcp_connection_tool import NAME as MCP_CONNECTION_NAME, LABEL as MCP_CONNECTION_LABEL
+        if name == MCP_CONNECTION_NAME:
+            return MCP_CONNECTION_LABEL
         from app.cloud_computer.tools import LABELS as COMPUTER_LABELS
         if name in COMPUTER_LABELS:
             return COMPUTER_LABELS[name]
@@ -165,6 +186,20 @@ class ExtensionRuntime:
         from app.integrations.mcp_tool_catalog import NAMES as MCP_DISCOVERY_NAMES
         if name in MCP_DISCOVERY_NAMES:
             return self.mcp_catalog.execute(name, arguments)
+        from app.integrations.mcp_connection_tool import NAME as MCP_CONNECTION_NAME, propose
+        if name == MCP_CONNECTION_NAME:
+            return propose(self, arguments, agent_tool_execution_id)
+        if name == "load_skill":
+            from app.skills.authoring import load
+            return load(arguments, can_write="write_file" in self.workspace_tool_names)
+        from app.integrations.plugins.authoring import NAME as PLUGIN_PREVIEW, prepare
+        if name == PLUGIN_PREVIEW:
+            try:
+                return prepare(self, arguments, agent_tool_execution_id)
+            except HTTPException as error:
+                if error.status_code in (401, 403):
+                    raise
+                return {"error": public_error(error.detail), "error_code": "plugin_preview", "status_code": error.status_code}
         from app.knowledge.tools import LABELS as KNOWLEDGE_LABELS, execute as knowledge_tool
         if name in KNOWLEDGE_LABELS:
             try:

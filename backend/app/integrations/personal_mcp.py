@@ -74,14 +74,20 @@ def listing(db=Depends(get_db), access=Depends(get_access)):
         .order_by(MCPServer.created_at.desc(), MCPServer.id))]
 
 
-@router.post("", status_code=201)
-def create(payload: ConnectionWrite, request: Request, db=Depends(get_db), access=Depends(get_access)):
+def stage_connection(db, access, request, payload: ConnectionWrite):
+    """在调用方事务内保存连接和审计，不发起网络请求。"""
     row = MCPServer(owner_id=access.user_id, account_id=access.user_id, version=1,
         authorization_version=1, tools=[], allowed_tools=[], header_names=[])
     configure(row, payload)
     db.add(row)
     db.flush()
     audit(db, access, request, "mcp_server.created", row)
+    return row
+
+
+@router.post("", status_code=201)
+def create(payload: ConnectionWrite, request: Request, db=Depends(get_db), access=Depends(get_access)):
+    row = stage_connection(db, access, request, payload)
     db.commit()
     return read(row)
 

@@ -277,6 +277,28 @@ class ContextManager:
         if not model.get("request_id"):
             return None
         name, request = call["function"]["name"], UUID(model["request_id"])
+        from app.integrations.plugins.authoring import NAME as PLUGIN_PREVIEW_NAME, receipt as plugin_receipt
+        if name == PLUGIN_PREVIEW_NAME:
+            from fastapi import HTTPException
+            from app.integrations.plugins.services import get_preview
+            try:
+                return plugin_receipt(get_preview(db, self.access, uuid5(UUID(model["id"]), call["id"])))
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                return None
+        from app.integrations.mcp_connection_tool import NAME as MCP_CONNECTION_NAME, get_proposal, read_proposal, tool_result
+        if name == MCP_CONNECTION_NAME:
+            from fastapi import HTTPException
+            try:
+                proposal = get_proposal(db, self.access, self.conversation_id, request,
+                    uuid5(UUID(model["id"]), call["id"]))
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                return None
+            return (tool_result() if proposal.status == "pending"
+                    else {"status": read_proposal(db, self.access, proposal)["status"]})
         if name in ("generate_image", "edit_image"):
             from ..models import ImageTask
             from ..images.tasks import TERMINAL, tool_read

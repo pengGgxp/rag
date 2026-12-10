@@ -13,7 +13,9 @@ import { Modal } from "../../../app/modal";
 import { ResourcePreview } from "../../../app/resource-preview";
 import type { ResourceFile } from "../../../app/resource-library";
 import { bytes } from "../../../app/storage-types";
-import type { SkillDetailAction } from "./list-state";
+import { skillBackLabel, type SkillDetailAction } from "./list-state";
+import { extensionDetailError } from "./detail-errors";
+import { ExtensionError } from "./extension-error";
 
 type SkillFile = { path: string; content: string };
 export type SkillDetailData = {
@@ -125,8 +127,10 @@ export function SkillDetail({ id, returnTo, initialAction, initialDetail, reload
     <WorkspaceHeader title={data?.name || (data ? "待修复的 Skill" : "Skill 详情")} />
     <div className="workspace-body extension-page skill-detail-page">
       <div className="skill-detail-content">
-        <Link className="extension-back" href={returnTo}><ArrowLeft size={16} />返回 Skill 仓库</Link>
-        {loading && !data ? <WorkspaceSkeleton /> : loadError ? <div className="extension-error" role="alert">{loadError}<button className="secondary" onClick={() => void refreshDetail()}>重试</button></div> : data && <>
+        <Link className="extension-back" href={returnTo}><ArrowLeft size={16} aria-hidden="true" />{skillBackLabel(returnTo)}</Link>
+        {loading && !data ? <WorkspaceSkeleton /> : loadError
+          ? <ExtensionError message={extensionDetailError(fetched.errorStatus, "skill")} retry={() => refreshDetail()} />
+          : data && <>
           <section className="skill-detail-overview" aria-label="Skill 概要">
             {data.description && <p className="skill-detail-description">{data.description}</p>}
             {data.directory && <p className="skill-detail-location"><FolderOpen size={15} /><span>{data.directory}</span></p>}
@@ -157,7 +161,9 @@ export function SkillDetail({ id, returnTo, initialAction, initialDetail, reload
           </section>}
           <section className="skill-detail-section" aria-labelledby="skill-files-title">
             <div className="skill-detail-section-heading"><h2 id="skill-files-title">包内文件</h2>{!files.loading && !files.error && <span className="skill-detail-muted">{workspaceFiles.length} 个附属文件</span>}</div>
-            {files.loading ? <WorkspaceSkeleton /> : files.error ? <div className="extension-error" role="alert">{files.error}<button className="secondary" onClick={() => void files.reload()}>重新加载文件</button></div> : <ul className="skill-detail-files">
+            {files.loading ? <WorkspaceSkeleton /> : files.error
+              ? <ExtensionError message="暂时无法加载附属文件，请重试。" retry={() => files.reload()} retryLabel="重新加载文件" />
+              : <ul className="skill-detail-files">
               {workspaceFiles.map(file => {
                 const path = file.path.slice((data.directory?.length || 0) + 1);
                 return <li key={file.path}><button type="button" data-skill-file={encodeURIComponent(file.path)} data-resource-id={String(file.id)} aria-label={`查看 ${path}`} onClick={() => setPreview(file)}>

@@ -9,7 +9,7 @@
 .extension-search { flex: 1; max-width: 420px; }
 .extension-filters { display: flex; gap: 2px; margin: 0; padding: 3px; min-width: 0; border: 0; border-radius: var(--form-radius); background: var(--surface-muted); }
 .extension-filters label { position: relative; isolation: isolate; }
-.extension-filter-label { position: relative; display: flex; align-items: center; justify-content: center; min-height: calc(var(--form-control-height) - 6px); padding: 4px 10px; border-radius: var(--form-radius); color: var(--text-secondary); font-size: var(--form-font-size); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.extension-filter-label { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: calc(var(--form-control-height) - 6px); padding: 4px 10px; border-radius: var(--form-radius); color: var(--text-secondary); font-size: var(--form-font-size); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .extension-filter-highlight { position: absolute; inset: 0; pointer-events: none; border: 1px solid var(--line); border-radius: var(--form-radius); background: var(--surface); }
 .extension-filters input:checked ~ .extension-filter-label { color: var(--ink); }
 .extension-refresh-group { display: flex; align-items: center; gap: 8px; }
@@ -318,6 +318,7 @@
 .skill-import .text-button { min-height: 44px; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
 .skill-import > a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); text-decoration: none; }
 .skill-import .extension-actions button { min-height: 44px; }
+.extension-upload-progress { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Detail pages share the shell; reading and editing have distinct content layouts. */
 .skill-detail-content { width: 100%; max-width: 960px; margin: 0 auto; min-width: 0; padding-bottom: 32px; }
 .skill-detail-page .extension-back { align-items: center; min-height: 40px; margin-bottom: 20px; font-size: 13px; text-decoration: none; }
@@ -385,4 +386,8 @@
   body:has(.skill-detail-page) .modal .modal-heading .icon-button { width: var(--form-touch-height); min-height: var(--form-touch-height); }
   body:has(.skill-detail-page) .modal .resource-reader button { min-height: var(--form-touch-height); }
   .skill-detail-page .skill-detail-editor textarea { padding: 12px; }
+}
+
+@media (max-width: 700px) {
+  .extension-page .extension-back { min-height: var(--form-touch-height); }
 }

@@ -52,7 +52,9 @@ Agent 自主发现、加载和调用已授权能力，不增加固定执行流�
 ## 不包含
 
 MCP OAuth 授权码流程、MCP resources/prompts、远端 sampling/elicitation、
-Skill 脚本执行、插件市场和共享插件管理员体系。不将这些描述为已实现。
+Skill 脚本执行、第三方公开插件市场、用户投稿与共享插件管理员体系。管理员上架的
+Skill 市场及复制到工作区的流程见[个人扩展](personal-extensions.md)，不在本文件重复验收；
+其余不描述为已实现。
 
 ## 验证记录
 
