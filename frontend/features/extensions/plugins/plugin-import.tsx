@@ -55,58 +55,60 @@ export function PluginImport({ onClose, onInstall, restoreFocusSelector }: {
 
   return <Dialog title="添加插件" wide busy={Boolean(busy)} onClose={onClose} restoreFocusSelector={restoreFocusSelector}
     initialFocusSelector=".plugin-import-zip">
-    <div className="plugin-dialog-body">
-      {!preview ? <>
-        <div className="plugin-actions" aria-label="上传插件">
-          <button className="secondary plugin-import-zip" type="button" disabled={Boolean(busy)} onClick={() => zip.current?.click()}>
-            <FileArchive size={16} aria-hidden="true" />选择 ZIP
-          </button>
-          <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => folder.current?.click()}>
-            <FolderOpen size={16} aria-hidden="true" />选择文件夹
-          </button>
-          <input ref={zip} hidden type="file" accept=".zip,application/zip" onChange={event => {
-            choose(Array.from(event.currentTarget.files ?? []), false); event.currentTarget.value = "";
-          }} />
-          <input ref={folder} hidden type="file" multiple {...{ webkitdirectory: "" }} onChange={event => {
-            choose(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = "";
-          }} />
-        </div>
-        <form className="plugin-path-form" onSubmit={event => {
-          event.preventDefault();
-          const value = path.trim();
-          if (value) read({ label: value, path: `${PLUGINS_API}/preview-workspace`, options: pluginJson("POST", { path: value }) });
-        }}>
-          <label>工作区插件目录<input type="text" value={path} maxLength={512} disabled={Boolean(busy)}
-            placeholder="例如 plugins/my-plugin" onChange={event => setPath(event.target.value)} /></label>
-          <button className="primary" type="submit" disabled={Boolean(busy) || !path.trim()}>预览工作区目录</button>
-        </form>
-        {source && <p className="small muted plugin-break">所选来源：{source.label}</p>}
-      </> : <>
-        <h3 tabIndex={-1} ref={previewHeading}>{preview.manifest.name}</h3>
-        <PluginPreviewContents preview={preview} />
-      </>}
-      {error && <p role="alert" className="extension-error">{error}</p>}
-      <p role="status" className={busy ? "small muted" : "sr-only"}>{busy}</p>
-    </div>
-    <div className="modal-actions plugin-actions">
-      {!preview ? <>
-        <button className="secondary" type="button" disabled={Boolean(busy)} onClick={onClose}>取消</button>
-        {error && source && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => read(source)}>重新预览</button>}
-      </> : <>
-        <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => {
-          setPreview(undefined); setError(""); requestAnimationFrame(() => document.querySelector<HTMLElement>(".plugin-import-zip")?.focus());
-        }}>更换来源</button>
-        {preview.status === "pending" && <>
-          <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => void run(
-            "正在导出…", "暂时无法导出 ZIP，请重试。", () => downloadFile(`${pluginPreviewPath(preview.preview_id)}/export`, `${preview.manifest.id}.zip`),
-          )}><Download size={16} aria-hidden="true" />导出 ZIP</button>
-          {installBlocked && source
-            ? <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => read(source)}>重新预览</button>
-            : <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => void run(
-              "正在安装插件…", "暂时无法安装插件，请重试。", async () => onInstall(await installPlugin(preview)), true,
-            )}>确认安装</button>}
+    <div className="plugin-dialog">
+      <div className="plugin-dialog-body">
+        {!preview ? <>
+          <div className="plugin-actions" aria-label="上传插件">
+            <button className="secondary plugin-import-zip" type="button" disabled={Boolean(busy)} onClick={() => zip.current?.click()}>
+              <FileArchive size={16} aria-hidden="true" />选择 ZIP
+            </button>
+            <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => folder.current?.click()}>
+              <FolderOpen size={16} aria-hidden="true" />选择文件夹
+            </button>
+            <input ref={zip} hidden type="file" accept=".zip,application/zip" onChange={event => {
+              choose(Array.from(event.currentTarget.files ?? []), false); event.currentTarget.value = "";
+            }} />
+            <input ref={folder} hidden type="file" multiple {...{ webkitdirectory: "" }} onChange={event => {
+              choose(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = "";
+            }} />
+          </div>
+          <form className="plugin-path-form" onSubmit={event => {
+            event.preventDefault();
+            const value = path.trim();
+            if (value) read({ label: value, path: `${PLUGINS_API}/preview-workspace`, options: pluginJson("POST", { path: value }) });
+          }}>
+            <label>工作区插件目录<input type="text" value={path} maxLength={512} disabled={Boolean(busy)}
+              placeholder="例如 plugins/my-plugin" onChange={event => setPath(event.target.value)} /></label>
+            <button className="primary" type="submit" disabled={Boolean(busy) || !path.trim()}>预览工作区目录</button>
+          </form>
+          {source && <p className="plugin-dialog-note">所选来源：{source.label}</p>}
+        </> : <>
+          <h3 tabIndex={-1} ref={previewHeading}>{preview.manifest.name}</h3>
+          <PluginPreviewContents preview={preview} />
         </>}
-      </>}
+        {error && <p role="alert" className="extension-error">{error}</p>}
+        <p role="status" className={busy ? "plugin-dialog-note" : "sr-only"}>{busy}</p>
+      </div>
+      <div className="modal-actions">
+        {!preview ? <>
+          <button className="secondary" type="button" disabled={Boolean(busy)} onClick={onClose}>取消</button>
+          {error && source && <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => read(source)}>重新预览</button>}
+        </> : <>
+          <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => {
+            setPreview(undefined); setError(""); requestAnimationFrame(() => document.querySelector<HTMLElement>(".plugin-import-zip")?.focus());
+          }}>更换来源</button>
+          {preview.status === "pending" && <>
+            <button className="secondary" type="button" disabled={Boolean(busy)} onClick={() => void run(
+              "正在导出…", "暂时无法导出 ZIP，请重试。", () => downloadFile(`${pluginPreviewPath(preview.preview_id)}/export`, `${preview.manifest.id}.zip`),
+            )}><Download size={16} aria-hidden="true" />导出 ZIP</button>
+            {installBlocked && source
+              ? <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => read(source)}>重新预览</button>
+              : <button className="primary" type="button" disabled={Boolean(busy)} onClick={() => void run(
+                "正在安装插件…", "暂时无法安装插件，请重试。", async () => onInstall(await installPlugin(preview)), true,
+              )}>确认安装</button>}
+          </>}
+        </>}
+      </div>
     </div>
   </Dialog>;
 }

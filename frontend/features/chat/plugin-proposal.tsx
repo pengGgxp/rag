@@ -58,7 +58,7 @@ export function PluginProposal({ previewId }: { previewId: string }) {
   return <section ref={region} className="plugin-install-card" tabIndex={-1} aria-labelledby={headingId} aria-busy={Boolean(busy)}>
     <div className="plugin-install-card-heading"><Package size={18} aria-hidden="true" />
       <div><strong id={headingId}>{preview?.manifest.name ?? "插件安装预览"}</strong>
-        {preview && <p className="small muted" role="status">{
+        {preview && <p className="plugin-dialog-note" role="status">{
           preview.status === "pending" ? "等待安装确认" : preview.status === "installed" ? "已安装" : "此插件已卸载"
         }</p>}
       </div>
@@ -66,7 +66,7 @@ export function PluginProposal({ previewId }: { previewId: string }) {
     {preview?.status === "pending" && <PluginPreviewContents preview={preview} />}
     {preview?.status === "removed" && <p>如需重新安装，请生成新的预览。</p>}
     {error && <p className="extension-error" role="alert">{error}</p>}
-    <p className={busy ? "small muted" : "sr-only"} role="status">{busy}</p>
+    <p className={busy ? "plugin-dialog-note" : "sr-only"} role="status">{busy}</p>
     <div className="plugin-actions">
       {preview?.status === "pending" && <>
         <button type="button" className="primary" disabled={Boolean(busy) || blocked} onClick={() => void perform("install")}>确认安装</button>
