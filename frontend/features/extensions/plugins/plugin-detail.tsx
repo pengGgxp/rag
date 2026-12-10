@@ -59,8 +59,11 @@ export function PluginDetail({ id, listHref, onBack, onRemove }: {
     {loadError && <div className="extension-error"><p role="alert">{loadError}</p>
       <button className="secondary" type="button" onClick={reload}>重试</button></div>}
     {!plugin ? !loadError && <WorkspaceSkeleton /> : <>
-      <div className="plugin-detail-heading">
-        <div><h2 ref={title} tabIndex={-1}>{plugin.manifest.name}</h2><p className="muted">{pluginStatus[plugin.status]}</p></div>
+      <header className="plugin-detail-heading">
+        <div className="plugin-detail-title">
+          <h2 ref={title} tabIndex={-1}>{plugin.manifest.name}</h2>
+          <span className="plugin-status" data-status={plugin.status}>{pluginStatus[plugin.status]}</span>
+        </div>
         <div className="plugin-actions">
           <button className="secondary" type="button" onClick={() => void (async () => {
             setExporting(true); setError("");
@@ -72,17 +75,17 @@ export function PluginDetail({ id, listHref, onBack, onRemove }: {
           </button>
           <button className="danger" id="plugin-uninstall" type="button" onClick={() => setRemoving(true)} disabled={exporting}>卸载插件</button>
         </div>
-      </div>
+      </header>
       {error && <p className="extension-error" role="alert">{error}</p>}
-      {plugin.manifest.description && <p>{plugin.manifest.description}</p>}
+      {plugin.manifest.description && <p className="plugin-detail-description">{plugin.manifest.description}</p>}
       <dl className="plugin-metadata"><div><dt>插件 ID</dt><dd>{plugin.manifest.id}</dd></div>
         <div><dt>工作区目录</dt><dd>{plugin.directory}</dd></div></dl>
       <section className="plugin-detail-section"><h3>Skills</h3>
-        {plugin.manifest.skills.length ? <PluginFileList files={plugin.manifest.skills.map(item => item.path)} /> : <p className="muted">未包含 Skill。</p>}
+        {plugin.manifest.skills.length ? <PluginFileList files={plugin.manifest.skills.map(item => item.path)} /> : <p className="plugin-detail-empty">未包含 Skill。</p>}
       </section>
       <section className="plugin-detail-section"><h3>MCP 模板</h3>
         {plugin.manifest.mcp.length ? <PluginBindings plugin={plugin} listHref={listHref} onUpdate={setPlugin} />
-          : <p className="muted">未包含 MCP 模板。</p>}
+          : <p className="plugin-detail-empty">未包含 MCP 模板。</p>}
       </section>
       {removing && <UninstallPlugin plugin={plugin} onClose={() => setRemoving(false)} onRemove={onRemove} />}
     </>}
@@ -93,9 +96,11 @@ function PluginBindings({ plugin, listHref, onUpdate }: { plugin: Plugin; listHr
   const connections = useExtensionList(loadConnections);
   const detailHref = `${listHref}&plugin=${encodeURIComponent(plugin.id)}`;
   return <>
-    <div className="plugin-actions"><button className="text-button" type="button" disabled={connections.loading} onClick={() => void connections.reload()}>
-      <RefreshCw size={14} aria-hidden="true" />{connections.loading ? "正在加载连接…" : "刷新连接"}
-    </button></div>
+    <div className="plugin-bindings-toolbar">
+      <button className="text-button" type="button" disabled={connections.loading} onClick={() => void connections.reload()}>
+        <RefreshCw size={14} aria-hidden="true" />{connections.loading ? "正在加载连接…" : "刷新连接"}
+      </button>
+    </div>
     {connections.error && <p role="alert" className="extension-error">{connections.error === "access" ? "当前无权查看个人 MCP 连接。" : "无法读取个人 MCP 连接，请刷新重试。"}</p>}
     <div className="plugin-bindings">{plugin.manifest.mcp.map(template => <PluginBinding key={template.id} template={template}
       plugin={plugin} connections={connections.data ?? []} canBind={!connections.loading && !connections.error}
@@ -119,8 +124,10 @@ function PluginBinding({ template, plugin, connections, detailHref, canBind, onU
 
   return <div className="plugin-binding">
     <div className="plugin-binding-heading"><h4>{template.name}</h4>
-      <span className="small muted">{connection || binding?.status === "missing" ? bindingStatus[binding.status] : "未绑定"}</span></div>
-    <p className="small muted plugin-break">{template.url} · {template.transport === "sse" ? "SSE" : "Streamable HTTP"}</p>
+      <span className="plugin-status" data-status={connection || binding?.status === "missing" ? binding.status : "none"}>
+        {connection || binding?.status === "missing" ? bindingStatus[binding.status] : "未绑定"}
+      </span></div>
+    <p className="plugin-binding-endpoint">{template.url}<span aria-hidden="true"> · </span>{template.transport === "sse" ? "SSE" : "Streamable HTTP"}</p>
     <form className="plugin-path-form" onSubmit={event => {
       event.preventDefault();
       if (value === connection || saving || !canBind) return;
@@ -143,7 +150,7 @@ function PluginBinding({ template, plugin, connections, detailHref, canBind, onU
       : <button className="text-button" id={confirmId} type="button" disabled={saving} onClick={() => setConfirming(true)}>从模板新增连接</button>}
     </div>
     {error && <p role="alert" className="extension-error">{error}</p>}
-    {notice && <p role="status" className="small muted">{notice}</p>}
+    {notice && <p role="status" className="plugin-binding-notice">{notice}</p>}
     {confirming && <ConfirmPluginConnection template={template} path={`${path}/confirm-connection`} restoreFocusSelector={`#${confirmId}`}
       onClose={() => setConfirming(false)} onSave={next => {
         setConfirming(false); setSelected(undefined); setNotice("已保存并绑定。请打开连接详情，检查并启用需要的工具。"); onUpdate(next);
@@ -158,35 +165,38 @@ function ConfirmPluginConnection({ template, path, restoreFocusSelector, onClose
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending.current) return;
+    const result = mcpProposalCredentials(template.header_names, credentials);
+    if (result.error) { setError(result.error); return; }
+    pending.current = true; setBusy(true); setError("");
+    void request<Plugin>(path, pluginJson("POST", mcpProposalDecisionBody("confirm", result.headers))).then(onSave,
+      cause => setError(pluginFailure(cause, "暂时无法保存连接，请重试。")))
+      .finally(() => { pending.current = false; setBusy(false); });
+  }
+
   return <Dialog title="确认新增 MCP 连接" busy={busy} onClose={onClose} restoreFocusSelector={restoreFocusSelector}>
-    <form onSubmit={event => {
-      event.preventDefault();
-      if (pending.current) return;
-      const { headers, error } = mcpProposalCredentials(template.header_names, credentials);
-      if (error) { setError(error); return; }
-      pending.current = true; setBusy(true); setError("");
-      void request<Plugin>(path, pluginJson("POST", mcpProposalDecisionBody("confirm", headers))).then(onSave,
-        cause => setError(pluginFailure(cause, "暂时无法保存连接，请重试。")))
-        .finally(() => { pending.current = false; setBusy(false); });
-    }}>
+    <form className="plugin-dialog" onSubmit={submit}>
       <div className="plugin-dialog-body">
         <dl className="plugin-metadata"><div><dt>名称</dt><dd>{template.name}</dd></div>
           <div><dt>地址</dt><dd>{template.url}</dd></div>
           <div><dt>传输</dt><dd>{template.transport === "sse" ? "SSE" : "Streamable HTTP"}</dd></div></dl>
-        <p>保存并绑定连接不会访问此地址或启用工具。</p>
+        <p className="plugin-dialog-note">保存并绑定连接不会访问此地址或启用工具。</p>
         {template.header_names.length > 0 && <fieldset className="plugin-credential-fields" disabled={busy}>
           <legend>认证请求头（可选）</legend>
-          <p className="small muted">可以全部留空，稍后在连接详情中配置。</p>
+          <p className="plugin-dialog-note">可以全部留空，稍后在连接详情中配置。</p>
           {template.header_names.map((name, index) => <label key={name}>{name}<input type="password" maxLength={8192}
             autoComplete="off" value={credentials[index] ?? ""} onChange={event => {
-              const value = event.target.value;
-              setCredentials(previous => template.header_names.map((_, i) => i === index ? value : previous[i] ?? ""));
+              const next = event.target.value;
+              setCredentials(previous => template.header_names.map((_, i) => i === index ? next : previous[i] ?? ""));
             }} /></label>)}
         </fieldset>}
         {error && <p role="alert" className="extension-error">{error}</p>}
-        {busy && <p role="status" className="small muted">正在保存连接…</p>}
+        {busy && <p role="status" className="plugin-dialog-note">正在保存连接…</p>}
       </div>
-      <div className="modal-actions plugin-actions">
+      <div className="modal-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onClose}>取消</button>
         <button type="submit" className="primary" disabled={busy}>保存并绑定</button>
       </div>
@@ -212,29 +222,36 @@ function UninstallPlugin({ plugin, onClose, onRemove }: { plugin: Plugin; onClos
     return () => controller.abort();
   }, [attempt, path]);
 
+  function remove() {
+    if (!preview || busy) return;
+    setBusy(true); setError("");
+    void request(`${path}`, pluginJson("DELETE", { confirmation: preview.confirmation })).then(onRemove, cause => {
+      setChanged(cause instanceof ApiError && cause.status === 409);
+      setError(pluginFailure(cause, "暂时无法卸载插件，请重试。"));
+    }).finally(() => setBusy(false));
+  }
+
   return <Dialog title="卸载插件" busy={busy} onClose={onClose} restoreFocusSelector="#plugin-uninstall" initialFocusSelector="#plugin-uninstall-cancel">
-    <div className="plugin-dialog-body">
-      <p>卸载「{plugin.manifest.name}」会移除其扩展和下面列出的文件，不会删除个人 MCP 连接。</p>
-      {!preview && !error && <p role="status">正在检查卸载范围…</p>}
-      {preview && <>
-        {preview.modified && <p>插件目录已有改动。未列出的文件会保留。</p>}
-        {preview.files.length > 0 ? <details open><summary>将删除 {preview.files.length} 个文件</summary>
-          <PluginFileList files={preview.files} /></details> : <p>不会删除任何工作区文件。</p>}
-      </>}
-      {error && <p role="alert" className="extension-error">{error}</p>}
-    </div>
-    <div className="modal-actions plugin-actions">
-      <button className="secondary" id="plugin-uninstall-cancel" type="button" disabled={busy} onClick={onClose}>取消</button>
-      {error && (!preview || changed) ? <button type="button" className="secondary" onClick={() => {
-        setPreview(undefined); setError(""); setChanged(false); setAttempt(value => value + 1);
-      }}>重新检查</button> : <button className="danger" type="button" disabled={!preview || busy} onClick={() => {
-        if (!preview || busy) return;
-        setBusy(true); setError("");
-        void request(`${path}`, pluginJson("DELETE", { confirmation: preview.confirmation })).then(onRemove, cause => {
-          setChanged(cause instanceof ApiError && cause.status === 409);
-          setError(pluginFailure(cause, "暂时无法卸载插件，请重试。"));
-        }).finally(() => setBusy(false));
-      }}>{busy ? "正在卸载…" : "确认卸载"}</button>}
+    <div className="plugin-dialog">
+      <div className="plugin-dialog-body">
+        <p className="plugin-dialog-lead">卸载「{plugin.manifest.name}」后，其扩展与下面列出的文件会一并移除。个人 MCP 连接不受影响。</p>
+        {!preview && !error && <p role="status" className="plugin-dialog-note">正在检查卸载范围…</p>}
+        {preview && <>
+          {preview.modified && <p className="plugin-dialog-warning">插件目录已有改动，未列出的文件会保留。</p>}
+          {preview.files.length > 0 ? <details className="plugin-dialog-details" open>
+            <summary>将删除 {preview.files.length} 个文件</summary>
+            <PluginFileList files={preview.files} /></details>
+            : <p className="plugin-dialog-note">不会删除任何工作区文件。</p>}
+        </>}
+        {error && <p role="alert" className="extension-error">{error}</p>}
+      </div>
+      <div className="modal-actions">
+        <button className="secondary" id="plugin-uninstall-cancel" type="button" disabled={busy} onClick={onClose}>取消</button>
+        {error && (!preview || changed) ? <button type="button" className="secondary" onClick={() => {
+          setPreview(undefined); setError(""); setChanged(false); setAttempt(value => value + 1);
+        }}>重新检查</button> : <button className="danger" type="button" disabled={!preview || busy} onClick={remove}>
+          {busy ? "正在卸载…" : "确认卸载"}</button>}
+      </div>
     </div>
   </Dialog>;
 }
