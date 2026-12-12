@@ -1,0 +1,99 @@
+/* 新建下拉菜单：与工作区其他锚定菜单保持一致的分层、圆角和动效时长。 */
+
+/*
+ * 折叠 SVAR 的自动「预览」项。
+ *
+ * 窄容器下 filemanager-store 会把 `{ id: "preview", text: "Preview" }` 插到
+ * 文件/多选/文件夹右键菜单最前面，点击后切换 SVAR 自带的预览面板。预览在本页的
+ * 显式入口只有详情区主操作（双击与 Enter 是惯用打开方式），菜单里这一项属于重复，
+ * 用 `:first-child` 精确命中菜单自身的首项，不误伤未来新增的业务项。
+ */
+.wx-menu > .wx-option:first-child[data-id=":preview"] {
+  display: none;
+}
+
+.willow-new-menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+}
+
+.willow-new-menu {
+  position: fixed;
+  min-width: 188px;
+  max-width: calc(100vw - 24px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--selection-shadow);
+  transform-origin: top left;
+  animation: willow-new-menu-in .12s ease-out;
+}
+
+.willow-new-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.willow-new-menu button:hover,
+.willow-new-menu button:focus-visible {
+  background: var(--surface-muted);
+}
+
+.willow-new-menu button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@keyframes willow-new-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .willow-new-menu { animation: none; }
+}
+
+/*
+ * 保存位置提示：紧贴名称输入框（比字段间距更近），读起来像这一项的补充说明，
+ * 而不是下一个字段。路径值提为正文色，落点比引导语更清楚。
+ */
+.willow-dialog-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 路径值比引导语更具体，但整行仍是输入的辅助信息：只提一档到次级文本色，
+ * 不抢到正文墨色，避免它在视觉上压过用户真正要填的名称。
+ */
+.willow-dialog-path-value {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.willow-dialog-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}

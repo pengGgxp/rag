@@ -107,8 +107,37 @@
 .workspace-context-menu button:hover:not(:disabled), .workspace-context-menu button:focus-visible { background: var(--surface-muted); }
 .workspace-context-menu button:disabled { color: var(--muted); }
 .workspace-dialog-form, .workspace-editor { display: grid; gap: 16px; }
-.workspace-dialog-form label { display: grid; gap: 7px; color: var(--muted); font-size: 12px; }
-.workspace-dialog-form input { min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); }
+/*
+ * 居中对话框的表单：内边距节奏与 `.modal-form` 一致（桌面 24px、窄屏 20px），
+ * 控件走表单 Token——桌面 40px、窄屏/触屏 44px，6px 圆角、语义边框、13px 字号。
+ * 焦点样式沿用 `.modal input:focus` 的单层语义边框加一圈柔和内描边，不叠第二层。
+ */
+.workspace-dialog-form { padding: 24px; }
+.workspace-dialog-form label { display: grid; gap: 7px; color: var(--muted); font-size: var(--form-label-size); line-height: 1.5; }
+.workspace-dialog-form input {
+  width: 100%;
+  min-height: var(--form-control-height);
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--form-radius);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--form-font-size);
+}
+/* 弹窗内的主次按钮与表单控件同高，不再沿用页面上更紧凑的 34px 基础按钮。 */
+.workspace-dialog-form .modal-footer .primary,
+.workspace-dialog-form .modal-footer .secondary {
+  min-height: var(--form-control-height);
+  padding: 0 14px;
+  border-radius: var(--form-radius);
+  font-size: var(--form-font-size);
+}
+@media (max-width: 700px) {
+  .workspace-dialog-form { padding: 20px; }
+  .workspace-dialog-form input,
+  .workspace-dialog-form .modal-footer .primary,
+  .workspace-dialog-form .modal-footer .secondary { min-height: var(--form-touch-height); }
+}
 .workspace-editor-path { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .workspace-editor textarea { width: 100%; min-height: min(60vh, 620px); resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
