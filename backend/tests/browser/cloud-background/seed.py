@@ -8,7 +8,7 @@ from app.identity import auth
 from app.billing.credits import ensure_account
 from app.infra.db import SessionLocal
 from app.model_catalog.providers import _encrypt_api_key
-from app.models import CloudComputerSettings, ModelBillingSettings, ModelConnection, SiteModelProvider
+from app.models import CatalogModel, CloudComputerSettings, ModelBillingSettings, ModelConnection, SiteModelProvider
 from app.identity.site_auth import protect
 
 with SessionLocal() as db:
@@ -27,7 +27,8 @@ with SessionLocal() as db:
                    "credits_per_unit": 0, "enabled": True} for key in
               ("llm_input_tokens", "llm_cached_input_tokens", "llm_output_tokens")}
     provider = SiteModelProvider(key="issue118-local", name="Issue118 Synthetic Model", model="synthetic",
-        connection_id=connection.id, enabled=True, prices=prices, context_capacity=128000, max_output_tokens=2048)
+        connection_id=connection.id, enabled=True, catalog_model=CatalogModel(name="Issue118 Synthetic Model", prices=prices),
+        context_capacity=128000, max_output_tokens=2048)
     db.add(provider)
     db.flush()
     db.merge(ModelBillingSettings(id=1, enabled=True, shared_pricing_enabled=True, default_provider_id=provider.id))

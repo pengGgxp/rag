@@ -11,6 +11,7 @@ SAFE_FIELDS = {
     "sessions_revoked", "previous_suspended", "suspended", "reason_code",
     "account_id", "resource_id",
     "previous_percent", "multiplier_percent", "billing_multiplier_percent", "version", "fingerprint",
+    "previous_model_multiplier", "model_multiplier", "previous_model_id", "model_id",
     "previous_signup_credits", "signup_credits",
     "request_id", "option_id", "received_thinking", "reasoning_tokens",
     "amount", "balance_before", "balance_after",

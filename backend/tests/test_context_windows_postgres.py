@@ -10,7 +10,7 @@ from app.identity import auth
 from app.identity.auth import Access
 from app.agent.context_windows import ContextWindowError, WindowStore, make_item
 from app.model_runtime.client import ChatProviderConfig
-from app.models import Conversation, LoginSession, LLMProviderConfig, SiteModelProvider
+from app.models import CatalogModel, Conversation, LoginSession, LLMProviderConfig, SiteModelProvider
 from auth_helpers import connection_id
 from test_auth_postgres import auth_postgres
 
@@ -23,7 +23,8 @@ def test_postgres_install_serializes_competing_replacements(auth_postgres):
         raw = uuid4().hex
         db.add(LoginSession(token_hash=auth.digest(raw), user_id=user.id,
             csrf_token="test-only", expires_at=auth.now() + timedelta(hours=1)))
-        shared = SiteModelProvider(key=uuid4().hex, name="Local fake", model="test", connection_id=connection_id(db))
+        shared = SiteModelProvider(key=uuid4().hex, name="Local fake", model="test",
+            connection_id=connection_id(db), catalog_model=CatalogModel(name="Local fake"))
         db.add(shared); db.flush()
         binding = LLMProviderConfig(account_id=workspace, site_provider_id=shared.id,
             key="test", name="Local fake", model="test", base_url="", encrypted_api_key="")

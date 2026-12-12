@@ -31,7 +31,7 @@ def test_allocate_rounds_request_once_and_preserves_sum():
 
 def test_live_reported_example_and_replay_keep_four_decimal_balance(shared_billing):
     client, db, workspace, user, identifier = shared_billing
-    provider = db.get(SiteModelProvider, identifier)
+    provider = db.get(SiteModelProvider, identifier).catalog_model
     provider.prices = {key: {"capability": key, "unit": "tokens", "unit_size": 1000000,
         "credits_per_unit": rate, "enabled": True} for key, rate in (
         ("llm_input_tokens", 1402), ("llm_cached_input_tokens", 51), ("llm_output_tokens", 3804))}
@@ -100,17 +100,18 @@ def test_fractional_pending_is_not_truncated_and_is_paid_once(shared_billing):
 
 def test_fractional_price_form_and_multiplier(shared_billing):
     client, db, workspace, _, identifier = shared_billing
-    detail = client.get(f"/site/admin/llm-providers/{identifier}").json()
+    detail_id = str(db.get(SiteModelProvider, identifier).model_id)
+    detail = next(row for row in client.get("/site/admin/model-pricing").json()["models"] if row["id"] == detail_id)
     from test_shared_providers import prices
     policies = prices(1)
     for policy in policies:
         policy["credits_per_unit"] = 0.1234
-    result = client.put(f"/site/admin/llm-providers/{identifier}/pricing",
+    result = client.put(f"/site/admin/model-pricing/models/{detail_id}",
                         json={"version": detail["version"], "policies": policies})
     assert result.status_code == 200, result.text
-    assert db.get(SiteModelProvider, identifier).prices["llm_input_tokens"]["credits_per_unit"] == 0.1234
+    assert db.get(SiteModelProvider, identifier).catalog_model.prices["llm_input_tokens"]["credits_per_unit"] == 0.1234
     policies[0]["credits_per_unit"] = 0.12345
-    assert client.put(f"/site/admin/llm-providers/{identifier}/pricing",
+    assert client.put(f"/site/admin/model-pricing/models/{detail_id}",
         json={"version": result.json()["version"], "policies": policies}).status_code == 422
     assert workspace_billing.context_for_workspace(db, workspace)["multiplier_percent"] == 100
 
@@ -134,7 +135,7 @@ def test_cache_request_uses_three_rates_frozen_multiplier_and_one_rounding(share
     from app.model_runtime.client import _parse_usage
     from app.models import CreditLedgerEntry, ModelCallUsage
     _, db, workspace, user, identifier = shared_billing
-    provider = db.get(SiteModelProvider, identifier)
+    provider = db.get(SiteModelProvider, identifier).catalog_model
     provider.prices = {key: {"capability": key, "unit": "tokens", "unit_size": 1000000,
         "credits_per_unit": rate, "enabled": True} for key, rate in (
         ("llm_input_tokens", 1402), ("llm_cached_input_tokens", 51), ("llm_output_tokens", 3804))}

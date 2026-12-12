@@ -22,12 +22,12 @@ def metered(accounts, monkeypatch):
     (owner, _, _), db = accounts
     session = register(owner)
     workspace, user = UUID(session["user"]["id"]), UUID(session["user"]["id"])
-    from app.models import LLMProviderConfig, SiteModelProvider
+    from app.models import CatalogModel, LLMProviderConfig, SiteModelProvider
     from app.model_catalog import providers as llm_providers
     monkeypatch.setattr(llm_providers, "_decrypt_api_key", lambda value: "test-only")
     shared = SiteModelProvider(key="meter-test", name="Test", connection_id=connection_id(db), model="test",
-        enabled=True, prices={key: {"capability": key, "unit": "tokens",
-            "unit_size": 1000, "credits_per_unit": 1, "enabled": True} for key in billing.CAPABILITIES})
+        enabled=True, catalog_model=CatalogModel(name="Test", prices={key: {"capability": key, "unit": "tokens",
+            "unit_size": 1000, "credits_per_unit": 1, "enabled": True} for key in billing.CAPABILITIES}))
     db.add(shared); db.flush()
     binding = LLMProviderConfig(account_id=workspace, site_provider_id=shared.id, key="meter-test", name="Test",
         model="test", base_url="", encrypted_api_key="", active=True)

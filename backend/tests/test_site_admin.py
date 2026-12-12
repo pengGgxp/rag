@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.identity import auth, site_admin
 from app.models import (
-    AuthToken, ExternalIdentity, LoginSession, SiteAuditEvent, SiteAuthSettings,
+    AuthToken, CatalogModel, ExternalIdentity, LoginSession, SiteAuditEvent, SiteAuthSettings,
     SiteModelProvider, User, UserCreditAccount, UserModelPolicy,
 )
 from app.operations.site_audit import prune, record
@@ -50,7 +50,8 @@ def test_lists_filters_paging_and_read_only_redaction(accounts):
     target.email_verified_at = auth.now()
     db.add(ExternalIdentity(provider="senyu:test:wx", subject="private-social-id", user_id=target.id))
     provider = SiteModelProvider(key="test", name="Provider", model="private-model",
-        connection_id=connection_id(db, url="https://secret-host", secret="never-return-this"), enabled=True)
+        connection_id=connection_id(db, url="https://secret-host", secret="never-return-this"), enabled=True,
+        catalog_model=CatalogModel(name="Provider"))
     db.add(provider)
     db.flush()
     account = db.get(UserCreditAccount, target.id)

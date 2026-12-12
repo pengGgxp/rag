@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models import ChatMessage, Conversation, SiteModelProvider, User, LLMProviderConfig, ContextCheckpoint
+from app.models import CatalogModel, ChatMessage, Conversation, SiteModelProvider, User, LLMProviderConfig, ContextCheckpoint
 from app.model_catalog.shared_providers import lock_provider
 from app.model_catalog.thinking import select_thinking
 from test_auth_postgres import auth_postgres
@@ -18,7 +18,7 @@ from auth_helpers import connection_id
 def test_migration_defaults_and_message_snapshot_roundtrip(auth_postgres):
     with Session(auth_postgres) as db:
         row = SiteModelProvider(key=f"thinking-{uuid4()}", name="Test", model="model",
-            connection_id=connection_id(db))
+            connection_id=connection_id(db), catalog_model=CatalogModel(name="Test"))
         workspace = User(email=f"fixture-{uuid4().hex}@example.com", name="Thinking migration")
         db.add_all([row, workspace])
         db.flush()
@@ -51,7 +51,7 @@ def test_migration_defaults_and_message_snapshot_roundtrip(auth_postgres):
 def test_concurrent_admin_edits_reject_stale_version(auth_postgres):
     with Session(auth_postgres) as db:
         row = SiteModelProvider(key=f"concurrent-{uuid4()}", name="Test", model="model",
-            connection_id=connection_id(db))
+            connection_id=connection_id(db), catalog_model=CatalogModel(name="Test"))
         db.add(row)
         db.commit()
         identifier = row.id
@@ -77,7 +77,7 @@ def test_ordered_blocks_and_multiple_checkpoints_keep_request_provenance(auth_po
     with Session(auth_postgres) as db:
         workspace = User(email=f"fixture-{uuid4().hex}@example.com", name="Streaming checkpoint")
         provider = SiteModelProvider(key=f"stream-{uuid4()}", name="Test", model="test",
-            connection_id=connection_id(db))
+            connection_id=connection_id(db), catalog_model=CatalogModel(name="Test"))
         db.add_all([workspace, provider]); db.flush()
         binding = LLMProviderConfig(account_id=workspace.id, site_provider_id=provider.id,
             key="test", name="test", model="test", base_url="", encrypted_api_key="")

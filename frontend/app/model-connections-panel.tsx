@@ -10,9 +10,8 @@ import * as Tabs from "../components/ui/tabs";
 import { ApiError, request } from "./api";
 import { AdminHeading, AdminLoad, json, useAdminResource } from "./admin/admin-ui";
 import { useAdminChanges } from "./admin/admin-changes";
-import { availabilityLabel, type ChatProtocol, type ModelProvider, type Policy } from "./model-types";
+import { availabilityLabel, type ChatProtocol, type ModelProvider, type SharedModelOption } from "./model-types";
 import { ModelConfigFields, draftModel, modelError, modelPayload, type ModelDraft } from "./model-config-fields";
-import { PolicyTable } from "./policy-table";
 import "./billing.css";
 
 export type ModelConnection = {
@@ -220,7 +219,7 @@ function ModelImport({ connection, existing, dirty, working, reload, finished }:
   connection: ModelConnection; existing: ModelProvider[]; dirty: (value: boolean) => void;
   working: (value: boolean) => void; reload: () => void; finished: () => void;
 }) {
-  const template = useAdminResource<{ policies: Policy[] }>("/site/admin/pricing-template");
+  const shared = useAdminResource<{ models: SharedModelOption[] }>("/site/admin/model-pricing");
   const [candidates, setCandidates] = useState<string[]>([]), [query, setQuery] = useState(""), [manual, setManual] = useState("");
   const [drafts, setDrafts] = useState<ModelDraft[]>([]), [stage, setStage] = useState("select");
   const [busy, setBusy] = useState(""), [error, setError] = useState(""), [notice, setNotice] = useState("");
@@ -242,7 +241,7 @@ function ModelImport({ connection, existing, dirty, working, reload, finished }:
   function select(model: string) {
     if (existingNames.has(model)) return;
     setDrafts(rows => rows.some(d => d.model === model) ? rows.filter(d => d.model !== model)
-      : rows.length >= 50 ? rows : [...rows, { ...draftModel(model, template.data?.policies), chat_protocol: connection.api_protocol }]);
+      : rows.length >= 50 ? rows : [...rows, { ...draftModel(model), chat_protocol: connection.api_protocol }]);
     setError("");
   }
   async function discover() {
@@ -274,12 +273,12 @@ function ModelImport({ connection, existing, dirty, working, reload, finished }:
   return <div className="model-import pricing-editor" ref={container}>
     <ol className="connection-steps" aria-label="添加进度"><li>1 连接已保存</li><li aria-current={stage === "select" ? "step" : undefined}>2 选择模型</li>
       <li aria-current={stage === "configure" ? "step" : undefined}>3 配置并启用</li></ol>
-    <AdminLoad loading={template.loading} error={template.error} retry={template.reload}>
+    <AdminLoad loading={shared.loading} error={shared.error} retry={shared.reload}>
       {error && <div className="admin-error" role="alert">{error}</div>}
       {notice && <p role="status" className="billing-muted">{notice}</p>}
       {conflict && <button className="secondary" onClick={reload}>重新加载并放弃修改</button>}
       {stage === "select" ? <>
-        <div className="model-import-toolbar"><h2>选择要添加的模型</h2><button className="secondary" disabled={!!busy || !template.data} onClick={() => void discover()}>
+        <div className="model-import-toolbar"><h2>选择要添加的模型</h2><button className="secondary" disabled={!!busy} onClick={() => void discover()}>
           {busy === "discover" ? <Loader2 size={16} className="spin" /> : <Download size={16} />}获取模型列表</button></div>
         <div className="provider-form-grid"><label>搜索模型<input value={query} placeholder="模型名" onChange={e => setQuery(e.target.value)} /></label></div>
         {candidates.length > 0 && <div className="model-candidates" aria-label="候选模型">
@@ -291,23 +290,21 @@ function ModelImport({ connection, existing, dirty, working, reload, finished }:
           if (existingNames.has(m) || drafts.some(d => d.model === m)) { setError("该模型已添加"); return; }
           select(m); setManual(""); }}>
           <label>手动添加模型<input required maxLength={200} value={manual} placeholder="填写接口中的完整模型名" onChange={e => setManual(e.target.value)} /></label>
-          <button className="secondary" disabled={!!busy || !template.data || drafts.length >= 50}><Plus size={16} />添加</button>
+          <button className="secondary" disabled={!!busy || drafts.length >= 50}><Plus size={16} />添加</button>
         </form>
         <div className="model-selection" aria-label="已选模型">{drafts.map(d => <span key={d.model}>{d.model}<Tooltip content="移除模型"><button className="icon-button"
           aria-label={`移除${d.model}`} onClick={() => select(d.model)}><X size={14} /></button></Tooltip></span>)}</div>
         <div className="pricing-footer"><span>已选 {drafts.length} / 50 个</span>
-          <button className="primary" disabled={!!busy || !drafts.length || !template.data} onClick={() => setStage("configure")}>配置模型<ArrowRight size={16} /></button></div>
+          <button className="primary" disabled={!!busy || !drafts.length} onClick={() => setStage("configure")}>配置模型<ArrowRight size={16} /></button></div>
       </> : <>
         <div className="model-import-toolbar"><h2>配置模型</h2><button className="secondary" disabled={!!busy} onClick={() => setStage("select")}><ArrowLeft size={15} />返回选择</button></div>
         {drafts.map((d, index) => <details className="model-draft" key={index} data-invalid={invalid === d.model}
           open={invalid ? invalid === d.model : index === 0 ? true : undefined}>
           <summary><ChevronDown size={16} aria-hidden="true" /><span>{d.name || d.model}</span><small>{modelError(d, true) ? "待完善" : "可启用"}</small></summary>
           <fieldset className="provider-form-fields" disabled={!!busy}>
-            <ModelConfigFields value={d} change={value => setDrafts(rows => rows.map((r, i) => i === index ? value : r))} platform={connection.platform} apiProtocol={d.chat_protocol} />
-            {d.supports_chat && <><h3>模型基准价</h3>
-            <PolicyTable name={`${d.model}基准价`} policies={d.policies} busy={!!busy} requirePrices={false}
-              update={(price, patch) => setDrafts(rows => rows.map((r, i) => i === index ? { ...r,
-                policies: r.policies.map(p => p.capability === price.capability ? { ...p, ...patch } : p) } : r))} /></>}
+            <ModelConfigFields value={d} change={value => setDrafts(rows => rows.map((r, i) => i === index ? value : r))}
+              platform={connection.platform} apiProtocol={d.chat_protocol}
+              bindable={shared.data?.models} />
           </fieldset>
         </details>)}
         <div className="pricing-footer"><span>共 {drafts.length} 个模型</span><div className="model-save-actions">

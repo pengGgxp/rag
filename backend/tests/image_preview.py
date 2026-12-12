@@ -93,6 +93,7 @@ if __name__ == "__main__":
         conversation_jobs.run, identifier, factory=fixture.SessionLocal)
     tasks.name_conversation.delay = lambda *_: None
     with fixture.SessionLocal() as db:
+        from app.models import CatalogModel
         http = fixture.TestClient(fixture.main.app)
         user = fixture.authenticate(http, db)
         user.is_site_admin = True
@@ -103,7 +104,8 @@ if __name__ == "__main__":
         connection = ModelConnection(name="图片验收供应商", base_url="https://synthetic.invalid/v1", encrypted_api_key=_encrypt_api_key("synthetic-only"), website_url="https://example.com")
         db.add(connection); db.flush()
         model = fixture.SiteModelProvider(key=secrets.token_hex(10), name="图片验收模型", model="synthetic-image", connection_id=connection.id, enabled=True,
-            supports_chat=False, image_config={"protocol": "openai_images", "generate": True, "edit": True, "max_count": 1, "max_references": 1,
+            supports_chat=False, catalog_model=CatalogModel(name="图片验收模型"),
+            image_config={"protocol": "openai_images", "generate": True, "edit": True, "max_count": 1, "max_references": 1,
             "default_size": "1024x1024", "default_quality": "standard", "specs": [{"operation": operation, "size": "1024x1024", "quality": "standard", "credits_per_image": .25, "cost_per_image": None} for operation in ("generate", "edit")]})
         db.add(model); db.flush()
         db.add(ImageModelSettings(id=1, generate_model_id=model.id, edit_model_id=model.id, version=1)); db.commit()

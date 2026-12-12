@@ -95,17 +95,17 @@ def test_enable_shared_billing_checks_models_not_workspace_active_or_template(sh
 
 
 def test_enable_validates_unassociated_model_and_allows_explicit_zero(shared_billing):
-    from app.models import SiteModelProvider
+    from app.models import CatalogModel, SiteModelProvider
     _, db, _, _, identifier = shared_billing
     existing = db.get(SiteModelProvider, identifier)
     other = SiteModelProvider(key="unassociated", name="Unassociated", model="other",
-        connection_id=existing.connection_id, enabled=True, prices={})
+        connection_id=existing.connection_id, enabled=True, catalog_model=CatalogModel(name="Unassociated"))
     db.add(other); db.commit()
     with pytest.raises(ValueError, match="Unassociated"):
         prices.switch_billing(db, "enable")
     db.rollback()
     assert not db.get(ModelBillingSettings, 1).enabled
-    other.prices = {key: {"capability": key, "unit": "tokens", "unit_size": 1000000,
+    other.catalog_model.prices = {key: {"capability": key, "unit": "tokens", "unit_size": 1000000,
         "credits_per_unit": 0, "enabled": True} for key in prices.CAPABILITIES}
     db.commit()
     assert prices.switch_billing(db, "enable")["billing_enabled"]

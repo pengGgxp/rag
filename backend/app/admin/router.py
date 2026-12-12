@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.billing.calculator import router as calculator_router
+from app.billing.model_pricing import router as model_pricing_router
 from app.billing.pricing import router as pricing_router
 from app.cloud_computer.runtime import admin_router as cloud_router
 from app.files.quotas import admin_router as quotas_router
@@ -25,7 +26,7 @@ from .audit_routes import router as audit_router
 router = APIRouter()
 for domain_router in (
     authentication_router, accounts_router, audit_router, storage_router,
-    skill_uploads_router, pricing_router, calculator_router, site_router,
+    skill_uploads_router, pricing_router, model_pricing_router, calculator_router, site_router,
     search_router, quotas_router, payments_router, skills_router,
     suggestions_router, providers_router, connections_router, image_models_router,
     cloud_router, thinking_router,

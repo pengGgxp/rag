@@ -30,7 +30,7 @@ const navigation = [
   { href: "/admin/search", label: "联网搜索", icon: Globe },
   { href: "/admin/skills", label: "Skill 管理", icon: FileText },
   { href: "/admin/feedback", label: "意见反馈", icon: MessageSquare },
-  { href: "/admin/pricing/template", label: "平台价格", icon: Coins },
+  { href: "/admin/pricing", label: "定价管理", icon: Coins },
   { href: "/admin/payments", label: "支付设置", icon: CreditCard },
   { href: "/admin/storage", label: "文件存储", icon: HardDrive },
   { href: "/admin/cloud-computer", label: "云电脑", icon: Monitor },

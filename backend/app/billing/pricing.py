@@ -135,7 +135,7 @@ def switch_billing(db, operation):
             providers = db.scalars(select(SiteModelProvider).join(ModelConnection).where(
                 SiteModelProvider.enabled.is_(True), ModelConnection.enabled.is_(True)))
             for provider in providers:
-                if not complete(provider.prices):
+                if not complete(provider.catalog_model.prices):
                     raise ValueError(f"Configure all three model prices for {provider.name} ({provider.id}).")
         else:
             if not complete({k: v for k, v in row.template.items() if k in CAPABILITIES}):
