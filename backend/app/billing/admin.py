@@ -13,7 +13,7 @@ from app.models import (BillingSnapshot, Conversation, IngestionJob, JobState, L
                      ModelUsageRequest, SiteModelProvider, UsagePolicy, User, UserModelPolicy)
 from app.operations.site_audit import record
 from app.billing.workspace import MODEL_CAPABILITIES, DOCUMENT_CAPABILITIES, resolve_prices
-from app.billing.amounts import amount, exact_charge
+from app.billing.amounts import amount, effective_rate, exact_charge
 
 def display_rate(percent):
     return f"{percent // 100}.{percent % 100:02d}"
@@ -22,7 +22,8 @@ def display_rate(percent):
 def price_read(price, percent):
     configured = price["configured"]
     base = price.get("credits_per_unit")
-    effective = format((Decimal(str(base)) * Decimal(percent) / Decimal(100)).normalize(), "f") if configured else None
+    effective = format((effective_rate(base, Decimal(price.get("model_multiplier", "1")))
+                        * Decimal(percent) / Decimal(100)).normalize(), "f") if configured else None
     return {**price, "effective_credits_per_unit": effective,
             "available": configured and price.get("enabled", True)}
 
@@ -64,8 +65,13 @@ def migration_preview(db):
         enabled=False, shared_pricing_enabled=False, pricing_paused=False, template={}, version=0)
     users, fingerprint = [], {"template": settings.template, "version": settings.version,
         "settlement": settings.enabled, "shared": settings.shared_pricing_enabled}
-    fingerprint["providers"] = [{"id": str(p.id), "version": p.version, "enabled": p.enabled, "prices": p.prices}
-        for p in db.scalars(select(SiteModelProvider).order_by(SiteModelProvider.id))]
+    from app.models import CatalogModel, ModelConnection
+    fingerprint["providers"] = [{"id": str(p.id), "version": p.version, "enabled": p.enabled,
+        "model_id": str(model.id), "model_version": model.version, "prices": model.prices,
+        "connection_version": connection.version, "default_multiplier": str(connection.default_multiplier),
+        "multiplier_override": str(p.multiplier_override)}
+        for p, model, connection in db.execute(select(SiteModelProvider, CatalogModel, ModelConnection)
+            .join(CatalogModel).join(ModelConnection).order_by(SiteModelProvider.id))]
     fingerprint["policies"] = [{"id": str(p.id), "account_id": str(p.account_id),
         "provider_id": str(p.provider_id) if p.provider_id else None, "capability": p.capability,
         "unit_size": p.unit_size, "credits_per_unit": str(p.credits_per_unit), "enabled": p.enabled, "version": p.version}

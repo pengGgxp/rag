@@ -132,11 +132,12 @@ def test_admin_config_public_options_independent_versions(accounts, monkeypatch)
     options = client.get("/models/available").json()["providers"][0]["thinking"]
     assert options == public_capability(effort(), 1)
     from test_shared_providers import prices
-    repriced = client.put(f"/site/admin/llm-providers/{original['id']}/pricing",
-        json={"version": updated["version"], "policies": prices(8)}).json()
-    assert repriced["thinking_version"] == 1
+    repriced = client.put(f"/site/admin/model-pricing/models/{original['model_id']}",
+        json={"version": 2, "policies": prices(8)})
+    assert repriced.status_code == 200, repriced.text
+    assert client.get(f"/site/admin/llm-providers/{original['id']}").json()["thinking_version"] == 1
     invalid = client.put(f"/site/admin/llm-providers/{original['id']}",
-        json={**payload, "version": repriced["version"], "thinking": effort("deepseek", "medium")})
+        json={**payload, "version": updated["version"], "thinking": effort("deepseek", "medium")})
     assert invalid.status_code == 422
     db.expire_all()
     assert db.get(shared_providers.SiteModelProvider, UUID(original["id"])).thinking_version == 1

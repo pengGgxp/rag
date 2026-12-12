@@ -77,7 +77,7 @@ if __name__ == "__main__":
                     {"id": "high", "label": "深入思考", "value": "high"}], "default_option_id": "high"}
             model.thinking_version = 1
             db.add(SiteModelProvider(key="text-fixture", name="文字模型", model="text-only",
-                connection_id=model.connection_id, enabled=True, prices=model.prices,
+                connection_id=model.connection_id, enabled=True, catalog_model=model.catalog_model,
                 context_capacity=128000, max_output_tokens=4096))
         db.commit()
         cookie = http.cookies.get(auth.COOKIE)

@@ -41,7 +41,8 @@ def test_each_request_selects_actual_model_and_pins_prices(accounts, monkeypatch
                 row = independent.get(SiteModelProvider, UUID(self.config.site_provider_id))
                 row.name = "Renamed"
                 row.model = "changed-after-admission"
-                row.prices = {key: {**value, "credits_per_unit": 999} for key, value in row.prices.items()}
+                row.catalog_model.prices = {key: {**value, "credits_per_unit": 999}
+                    for key, value in row.catalog_model.prices.items()}
                 independent.commit()
             usage = LLMUsage(prompt_tokens=1000, completion_tokens=1000, cached_input_tokens=0)
             self.last_usage = usage
@@ -199,7 +200,8 @@ def test_agent_rounds_keep_request_model_and_price_snapshot(accounts, monkeypatc
             if len(seen) == 1:
                 with Session(db.get_bind()) as independent:
                     row = independent.get(SiteModelProvider, UUID(chosen["id"]))
-                    row.prices = {key: {**value, "credits_per_unit": 999} for key, value in row.prices.items()}
+                    row.catalog_model.prices = {key: {**value, "credits_per_unit": 999}
+                        for key, value in row.catalog_model.prices.items()}
                     row.model = "edited-model"
                     row.enabled = not disable
                     independent.commit()

@@ -25,7 +25,7 @@ def connection_id(db, *, url="https://example.test/v1", secret="test-only"):
 
 def configured_model(db, workspace_id, monkeypatch=None):
     """Seed persisted configuration for workflow tests; never bypass provider resolution."""
-    from app.models import SiteModelProvider, ModelConnection, LLMProviderConfig, UsagePolicy
+    from app.models import CatalogModel, SiteModelProvider, ModelConnection, LLMProviderConfig, UsagePolicy
     from app.model_catalog import providers as llm_providers
     from app.billing.credits import DEFAULT_USAGE_POLICIES
     if monkeypatch:
@@ -36,7 +36,7 @@ def configured_model(db, workspace_id, monkeypatch=None):
     connection = ModelConnection(name="Test", base_url="https://example.test/v1", encrypted_api_key="test-only")
     db.add(connection); db.flush()
     provider = SiteModelProvider(key=f"test-{workspace_id}", name="Test", model="test-model",
-        connection_id=connection.id, enabled=True, prices=prices)
+        connection_id=connection.id, enabled=True, catalog_model=CatalogModel(name="Test", prices=prices))
     db.add(provider); db.flush()
     binding = LLMProviderConfig(account_id=workspace_id, site_provider_id=provider.id,
         key="test", name="Test", model="test-model", base_url="", encrypted_api_key="", active=True)

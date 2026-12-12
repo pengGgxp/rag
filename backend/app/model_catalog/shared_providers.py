@@ -10,8 +10,10 @@ from app.infra.db import get_db
 from app.model_catalog.providers import _encrypt_api_key, _decrypt_api_key, validate_base_url
 from app.model_catalog.connections import connection_for, lock_connection, router as connection_router
 from app.billing.model_usage import CAPABILITIES
+from app.billing.model_pricing import get_model
 from app.billing.pricing import ModelPrice, complete, settings_locked
 from app.models import (
+    CatalogModel,
     LLMProviderConfig,
     ModelBillingSettings,
     ModelConnection,
@@ -46,7 +48,7 @@ class SiteProviderInput(BaseModel):
     model: str = Field(min_length=1, max_length=200)
     connection_id: UUID
     connection_version: int = Field(ge=1, strict=True)
-    policies: list[ModelPrice] | None = Field(default=None, max_length=3)
+    model_id: UUID | None = None
     enabled: bool = False
     supports_images: bool = Field(default=False, strict=True)
     supports_chat: bool = True
@@ -64,12 +66,6 @@ class SiteProviderInput(BaseModel):
         if self.context_capacity and self.max_output_tokens >= self.context_capacity * 0.95:
             raise ValueError("最大输出必须小于上下文容量减去安全余量")
         return self
-
-
-class PriceUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    version: int = Field(ge=1)
-    policies: list[ModelPrice] = Field(max_length=3)
 
 
 class VersionInput(BaseModel):
@@ -97,6 +93,7 @@ def read_provider(db, row):
     reason = unavailable_reason(db, row, None, True)
     connection = connection_for(db, row)
     return {"id": str(row.id), "key": row.key, "name": row.name, "model": row.model,
+        "model_id": str(row.model_id), "model_name": row.catalog_model.name,
         "connection_id": str(row.connection_id), "connection_name": connection.name if connection else "",
         "connection_version": connection.version if connection else 0,
         "api_protocol": row.chat_protocol,
@@ -109,7 +106,7 @@ def read_provider(db, row):
         "thinking_version": row.thinking_version,
         "context_capacity": row.context_capacity, "max_output_tokens": row.max_output_tokens,
         "is_default": bool(settings and settings.default_provider_id == row.id),
-        "configured": complete(row.prices), "prices": list(row.prices.values()),
+        "configured": complete(row.catalog_model.prices),
         "available": reason is None, "unavailable_reason": reason,
         "user_count": db.scalar(select(func.count()).select_from(LLMProviderConfig).where(
             LLMProviderConfig.site_provider_id == row.id)),
@@ -135,14 +132,11 @@ def apply_provider(db, row, payload):
     if db.scalar(select(SiteModelProvider.id).where(SiteModelProvider.connection_id == connection.id,
             SiteModelProvider.model == row.model, SiteModelProvider.id != row.id)):
         raise HTTPException(422, f"该连接已配置模型 {row.model}")
-    if payload.policies is not None:
-        prices = {p.capability: p.model_dump() for p in payload.policies}
-        if len(prices) != len(payload.policies):
-            raise HTTPException(422, "模型价格项目重复")
-        row.prices = prices
+    if payload.model_id is not None:
+        row.catalog_model = get_model(db, payload.model_id)
     if payload.enabled and not payload.supports_chat and not (payload.image_config.generate or payload.image_config.edit):
         raise HTTPException(422, "请至少配置一项模型能力")
-    if payload.enabled and payload.supports_chat and not complete(row.prices):
+    if payload.enabled and payload.supports_chat and not complete(row.catalog_model.prices):
         raise HTTPException(422, "启用前请补齐三项模型价格")
     if payload.enabled and (not connection.enabled or not connection.encrypted_api_key):
         raise HTTPException(422, "请先启用并完善供应商连接")
@@ -169,14 +163,21 @@ def read_global(identifier: UUID, db=Depends(get_db), actor=Depends(site_admin))
 @router.post("", status_code=201)
 def create_global(payload: SiteProviderInput, db=Depends(get_db), actor=Depends(provider_writer)):
     settings = settings_locked(db)
-    row = SiteModelProvider(key=f"model-{uuid4().hex}", enabled=False, prices={key: dict(value)
-        for key, value in settings.template.items() if key in CAPABILITIES}, template_version=settings.version)
+    row = new_mapping(settings, payload)
     apply_provider(db, row, payload)
     db.add(row)
     db.flush()
     record(db, actor, "models.created", "model_provider", row.id, details={"fields": sorted(payload.model_fields_set - {"api_key"})})
     db.commit()
     return read_provider(db, row)
+
+
+def new_mapping(settings, payload):
+    row = SiteModelProvider(key=f"model-{uuid4().hex}", enabled=False)
+    if payload.model_id is None:
+        row.catalog_model = CatalogModel(name=payload.name.strip(), prices={key: dict(value)
+            for key, value in settings.template.items() if key in CAPABILITIES}, template_version=settings.version)
+    return row
 
 
 @connection_router.post("/{identifier}/models", status_code=201)
@@ -190,9 +191,7 @@ def create_models(identifier: UUID, payload: BatchModels, db=Depends(get_db), ac
     for item in payload.models:
         if item.connection_id != identifier or item.connection_version != payload.connection_version:
             raise HTTPException(422, "模型与供应商连接不匹配")
-        row = SiteModelProvider(key=f"model-{uuid4().hex}", enabled=False, prices={
-            key: dict(value) for key, value in settings.template.items() if key in CAPABILITIES},
-            template_version=settings.version)
+        row = new_mapping(settings, item)
         try:
             apply_provider(db, row, item)
         except HTTPException as exc:
@@ -209,22 +208,12 @@ def create_models(identifier: UUID, payload: BatchModels, db=Depends(get_db), ac
 def update_global(identifier: UUID, payload: SiteProviderInput, db=Depends(get_db), actor=Depends(provider_writer)):
     settings_locked(db)
     row = lock_provider(db, identifier, payload.version)
+    previous_model_id = str(row.model_id)
     apply_provider(db, row, payload)
     row.version += 1
-    record(db, actor, "models.updated", "model_provider", row.id, details={"fields": sorted(payload.model_fields_set - {"api_key"})})
-    db.commit()
-    return read_provider(db, row)
-
-
-@router.put("/{identifier}/pricing")
-def update_prices(identifier: UUID, payload: PriceUpdate, db=Depends(get_db), actor=Depends(provider_writer)):
-    settings_locked(db)
-    row = lock_provider(db, identifier, payload.version)
-    prices = {p.capability: p.model_dump() for p in payload.policies}
-    if len(prices) != len(payload.policies) or not complete(prices):
-        raise HTTPException(422, "请完整填写三项模型价格，免费请明确填写 0")
-    row.prices, row.version = prices, row.version + 1
-    record(db, actor, "models.base_prices_updated", "model_provider", row.id, details={"fields": list(prices)})
+    record(db, actor, "models.updated", "model_provider", row.id,
+           details={"fields": sorted(payload.model_fields_set), "previous_model_id": previous_model_id,
+                    "model_id": str(row.catalog_model.id)})
     db.commit()
     return read_provider(db, row)
 
@@ -264,7 +253,7 @@ def unavailable_reason(db, provider, binding, shared):
     if not connection or not connection.encrypted_api_key or not provider.model or not connection.base_url:
         return "service_not_ready"
     if shared:
-        prices = provider.prices
+        prices = provider.catalog_model.prices
     elif binding is None:
         return "service_not_ready"
     else:
@@ -372,7 +361,7 @@ def migrate_connections(db, settings):
         db.flush()
         row = SiteModelProvider(key=f"legacy-{binding.id}", name=binding.name, connection_id=connection.id,
             model=binding.model,
-            enabled=binding.enabled, published=False, prices=prices)
+            enabled=binding.enabled, published=False, catalog_model=CatalogModel(name=binding.name, prices=prices))
         db.add(row)
         db.flush()
         binding.site_provider_id, binding.encrypted_api_key, binding.base_url = row.id, "", ""
@@ -390,7 +379,7 @@ def migrate_connections(db, settings):
             db.add(connection)
             db.flush()
             row = SiteModelProvider(key="legacy-environment", name="平台模型", connection_id=connection.id,
-                model=settings.llm_model, enabled=True, published=True, prices={})
+                model=settings.llm_model, enabled=True, published=True, catalog_model=CatalogModel(name="平台模型"))
             db.add(row)
             db.flush()
         for workspace in targets:

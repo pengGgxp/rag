@@ -201,7 +201,9 @@ class CreditLedgerEntry(Base):
 class ModelConnection(Base):
     __tablename__ = "model_connections"
     __table_args__ = (CheckConstraint("api_protocol IN ('chat_completions', 'responses', 'anthropic', 'gemini')",
-                                     name="ck_model_connection_protocol"),)
+                                     name="ck_model_connection_protocol"),
+                      CheckConstraint("default_multiplier BETWEEN 0 AND 1000",
+                                      name="ck_model_connection_multiplier"))
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(120))
     website_url: Mapped[str] = mapped_column(Text, default="", server_default="")
@@ -212,16 +214,32 @@ class ModelConnection(Base):
     encrypted_api_key: Mapped[str] = mapped_column(Text)
     timeout_seconds: Mapped[float] = mapped_column(default=60)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    default_multiplier: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal(1), server_default="1")
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class CatalogModel(Base):
+    __tablename__ = "catalog_models"
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(120))
+    prices: Mapped[dict] = mapped_column(JSON, default=dict)
+    template_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
 class SiteModelProvider(Base):
     __tablename__ = "site_model_providers"
-    __table_args__ = (UniqueConstraint("connection_id", "model", name="uq_connection_model"),)
+    __table_args__ = (
+        UniqueConstraint("connection_id", "model", name="uq_connection_model"),
+        CheckConstraint("multiplier_override BETWEEN 0 AND 1000", name="ck_model_mapping_multiplier"),
+    )
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     connection_id: Mapped[UUID] = mapped_column(ForeignKey("model_connections.id"), index=True)
+    model_id: Mapped[UUID] = mapped_column(ForeignKey("catalog_models.id"), index=True)
+    catalog_model: Mapped[CatalogModel] = relationship()
+    multiplier_override: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
     chat_protocol: Mapped[str] = mapped_column(String(30), default="chat_completions", server_default="chat_completions")
     supports_chat: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     image_config: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
@@ -236,8 +254,6 @@ class SiteModelProvider(Base):
     supports_images: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     context_capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    prices: Mapped[dict] = mapped_column(JSON, default=dict)
-    template_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -1368,4 +1384,3 @@ class RemoteToolExecution(Base):
     status: Mapped[str] = mapped_column(String(24), default="running")
     encrypted_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-

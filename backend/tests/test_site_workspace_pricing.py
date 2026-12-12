@@ -70,7 +70,7 @@ def test_user_detail_owns_balance_and_model_policy(accounts):
 def test_user_policy_rejects_disabled_site_models(accounts):
     admin, owner, _anonymous, db, _a, _b = setup(accounts)
     target = register(owner, "disabled-policy-target@example.com", "Disabled target")
-    from app.models import ModelConnection
+    from app.models import CatalogModel, ModelConnection
 
     connection = ModelConnection(
         name="disabled-policy-connection",
@@ -85,6 +85,7 @@ def test_user_policy_rejects_disabled_site_models(accounts):
         key="disabled-policy-model",
         name="Disabled policy model",
         model="disabled-model",
+        catalog_model=CatalogModel(name="Disabled policy model"),
         enabled=False,
         supports_chat=True,
     )

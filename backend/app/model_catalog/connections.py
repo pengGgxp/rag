@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.infra.db import get_db
 from app.model_catalog.providers import _encrypt_api_key, _decrypt_api_key, validate_base_url
 from app.billing.pricing import settings_locked
+from app.billing.amounts import decimal_string
 from app.models import ModelConnection, SiteModelProvider
 from app.identity.site_auth import site_admin
 from app.operations.site_audit import record
@@ -76,6 +77,7 @@ def read_connection(db, row):
         "api_protocol": row.api_protocol, "website_url": row.website_url,
         "base_url": row.base_url, "timeout_seconds": row.timeout_seconds,
         "has_api_key": bool(row.encrypted_api_key), "enabled": row.enabled, "version": row.version,
+        "default_multiplier": decimal_string(row.default_multiplier),
         "model_count": len(models), "available_model_count": sum(
             unavailable_reason(db, model, None, True) is None or bool(model.enabled and row.enabled and row.encrypted_api_key
                 and (model.image_config.get("generate") or model.image_config.get("edit"))) for model in models)}

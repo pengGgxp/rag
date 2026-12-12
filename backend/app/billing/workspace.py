@@ -1,5 +1,6 @@
 """Resolve live base prices; freeze rates before billable work, never at settlement."""
 from copy import deepcopy
+from decimal import Decimal
 from fractions import Fraction
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import (
     BillingSnapshot,
+    CatalogModel,
     LLMProviderConfig,
     ModelBillingSettings,
     ModelConnection,
@@ -18,7 +20,7 @@ from app.models import (
     User,
 )
 from app.model_runtime.client import measured_usage
-from app.billing.amounts import allocate
+from app.billing.amounts import allocate, decimal_string, effective_multiplier
 
 MODEL_CAPABILITIES = ("llm_input_tokens", "llm_cached_input_tokens", "llm_output_tokens")
 DOCUMENT_CAPABILITIES = ("ocr_pages", "embedding_tokens")
@@ -89,7 +91,10 @@ def resolve_prices(db, account_id, capabilities, provider_id=None, *, context=No
         if required and (not connection or not connection.enabled):
             raise HTTPException(503, "模型服务已停用，请选择其他模型")
         source_enabled = provider.enabled and bool(connection and connection.enabled)
-        source, version, identifier, values = "model_provider", provider.version, str(provider.id), provider.prices
+        model = db.get(CatalogModel, provider.model_id, populate_existing=True)
+        source, version, identifier, values = "model_provider", model.version, str(provider.id), model.prices
+        model_multiplier = decimal_string(effective_multiplier(
+            connection.default_multiplier if connection else Decimal(1), provider.multiplier_override))
     elif shared:
         if any(key in MODEL_CAPABILITIES for key in capabilities):
             raise HTTPException(503, "请在问答输入区选择可用模型")
@@ -124,8 +129,10 @@ def resolve_prices(db, account_id, capabilities, provider_id=None, *, context=No
             "enabled": bool(price.get("enabled", True) if valid else True) and source_enabled}
         if shared and provider_id is not None:
             result[key].update(connection_id=str(provider.connection_id),
-                               connection_version=connection.version if connection else 0,
-                               api_protocol=provider.chat_protocol)
+                                connection_version=connection.version if connection else 0,
+                                api_protocol=provider.chat_protocol,
+                                model_id=str(model.id), model_mapping_version=provider.version,
+                                model_multiplier=model_multiplier)
         if valid:
             result[key]["credits_per_unit"] = normalized.model_dump()["credits_per_unit"]
     return result

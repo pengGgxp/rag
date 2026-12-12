@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select, func, event, text
 from sqlalchemy.orm import Session
-from app.models import SiteModelProvider, LLMProviderConfig, UsagePolicy, User, ModelBillingSettings
+from app.models import CatalogModel, SiteModelProvider, LLMProviderConfig, UsagePolicy, User, ModelBillingSettings
 from app.model_catalog.shared_providers import request_binding
 from app.billing.model_usage import CAPABILITIES
 from test_auth_postgres import auth_postgres
@@ -21,8 +21,8 @@ def test_parallel_selection_has_one_association_and_no_price_copies(auth_postgre
         settings.shared_pricing_enabled = True
         workspace = User(email=f"fixture-{uuid4().hex}@example.com", name="Selection concurrency")
         provider = SiteModelProvider(key=f"pg-{uuid4()}", name="Shared", model="test", connection_id=connection_id(db),
-            enabled=True, published=True, prices={key: {"capability": key,
-                "unit": "tokens", "unit_size": 1000, "credits_per_unit": 7, "enabled": True} for key in CAPABILITIES})
+            enabled=True, published=True, catalog_model=CatalogModel(name="Shared", prices={key: {"capability": key,
+                "unit": "tokens", "unit_size": 1000, "credits_per_unit": 7, "enabled": True} for key in CAPABILITIES}))
         db.add_all([workspace, provider]); db.commit()
         workspace_id, provider_id = workspace.id, provider.id
     barrier = Barrier(4)
@@ -38,7 +38,7 @@ def test_parallel_selection_has_one_association_and_no_price_copies(auth_postgre
     with Session(engine) as db:
         assert db.scalar(select(func.count()).select_from(LLMProviderConfig).where(LLMProviderConfig.account_id == workspace_id)) == 1
         assert db.scalar(select(func.count()).select_from(UsagePolicy).where(UsagePolicy.account_id == workspace_id)) == 0
-        provider = db.get(SiteModelProvider, provider_id)
+        provider = db.get(SiteModelProvider, provider_id).catalog_model
         provider.prices = {key: {**value, "credits_per_unit": 99} for key, value in provider.prices.items()}
         db.commit()
         request_binding(db, workspace_id, provider_id); db.commit()
@@ -56,8 +56,8 @@ def test_request_and_administrator_use_same_configuration_lock_order(auth_postgr
         workspace = User(email=f"fixture-{uuid4().hex}@example.com", name="Concurrent model edit")
         provider = SiteModelProvider(key=f"edit-{uuid4()}", name="Shared", model="before",
             connection_id=connection_id(db), enabled=True,
-            published=True, prices={key: {"capability": key, "unit": "tokens", "unit_size": 1000,
-                "credits_per_unit": 1, "enabled": True} for key in CAPABILITIES})
+            published=True, catalog_model=CatalogModel(name="Shared", prices={key: {"capability": key,
+                "unit": "tokens", "unit_size": 1000, "credits_per_unit": 1, "enabled": True} for key in CAPABILITIES}))
         db.add_all([workspace, provider])
         db.commit()
         workspace_id, provider_id = workspace.id, provider.id

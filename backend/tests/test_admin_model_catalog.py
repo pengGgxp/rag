@@ -30,7 +30,7 @@ def test_model_detail_permissions_redaction_and_live_diagnostics(accounts, monke
     assert result.status_code == 200
     assert result.json()["available"] and result.json()["connection_id"]
     assert "secret" not in result.text and "encrypted_api_key" not in result.text
-    db.get(SiteModelProvider, UUID(model["id"])).prices = {}
+    db.get(SiteModelProvider, UUID(model["id"])).catalog_model.prices = {}
     db.commit()
     assert owner.get(path).json()["unavailable_reason"] == "pricing_unconfigured"
     assert owner.get("/site/admin/llm-providers").json()[0]["unavailable_reason"] == "pricing_unconfigured"

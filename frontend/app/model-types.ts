@@ -33,6 +33,9 @@ export type ModelProvider = {
   key: string;
   name: string;
   model: string;
+  /** 绑定的共享模型；基准价在「定价管理」维护，供应商侧不再重复录入。 */
+  model_id: string;
+  model_name: string;
   supports_images: boolean;
   connection_id: string;
   connection_name: string;
@@ -47,7 +50,6 @@ export type ModelProvider = {
   version: number;
   is_default: boolean;
   configured: boolean;
-  prices: Policy[];
   user_count: number;
   available: boolean;
   unavailable_reason: string | null;
@@ -55,6 +57,14 @@ export type ModelProvider = {
   thinking_version?: number;
   context_capacity?: number | null;
   max_output_tokens?: number | null;
+};
+
+/** 定价管理里可绑定的共享模型，用于模型管理的“绑定已有模型”选择。 */
+export type SharedModelOption = {
+  id: string;
+  name: string;
+  version: number;
+  configured: boolean;
 };
 
 export type ThinkingConfig = {

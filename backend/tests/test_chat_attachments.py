@@ -293,7 +293,7 @@ def test_text_model_accepts_documents_rejects_image_before_hold(client, objects,
 
 
 def test_admin_image_capability_roundtrip(accounts, monkeypatch):
-    from test_model_connections import connection, model
+    from test_model_connections import configure_model, connection, model
     from test_shared_providers import setup_site
     http, db, _ = setup_site(accounts, monkeypatch)
     c = connection(http)
@@ -301,6 +301,10 @@ def test_admin_image_capability_roundtrip(accounts, monkeypatch):
     assert response.status_code == 201, response.text
     provider = response.json()
     assert provider["supports_images"]
+    configure_model(http, provider, 3)
+    enabled = http.put(f"/site/admin/llm-providers/{provider['id']}",
+        json={**model(c, enabled=True), "version": provider["version"], "supports_images": True})
+    assert enabled.status_code == 200, enabled.text
     assert http.get(f"/site/admin/llm-providers/{provider['id']}").json()["supports_images"]
     public = http.get("/models/available").json()["providers"][0]
     assert public["supports_images"] and "base_url" not in public
