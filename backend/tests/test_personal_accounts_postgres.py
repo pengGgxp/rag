@@ -47,9 +47,12 @@ def legacy_database():
             upgrade("0079_document_recovery")
             with Session(connection) as db:
                 def migrate():
+                    # 迁移旧数据后，补齐当前应用和账号清理逻辑所需的表。
                     upgrade("0079_personal_account_ownership", "0080_user_resources",
                             "0081_direct_account_ownership", "0082_knowledge_originals",
-                            "0083_skill_preset_initializations")
+                            "0083_skill_preset_initializations", "0084_remove_question_workbench",
+                            "0085_skill_market", "0086_mcp_connection_proposals",
+                            "0087_workspace_plugins")
                 try:
                     yield db, migrate
                 finally:
