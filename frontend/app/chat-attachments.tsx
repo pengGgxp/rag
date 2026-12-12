@@ -6,11 +6,17 @@ import { downloadFile, request } from "./api";
 import { Tooltip } from "../components/ui/tooltip";
 import { Motion, springPress } from "../components/ui/motion";
 import { Modal } from "./modal";
-import { ResourceLibrary, type ResourceFile } from "./resource-library";
+import { WillowExplorer } from "../features/resources/willow/willow-explorer";
+import type { ResourceFile } from "../features/resources/willow/willow-api";
 import { ResourceNotice } from "./resource-notice";
 import { FilePreview, InlineFileImage } from "./resource-preview";
 import { attachmentAccept } from "./attachment-formats";
 import { useAuth } from "./auth";
+// 资源选择器与正式资源页共用同一个组件。组件自身不带样式，页面那边是逐页
+// import 的；聊天弹窗里也要引入，否则选择器进来是一堆没有布局的原生列表。
+import "@svar-ui/react-filemanager/all.css";
+import "../features/resources/willow/willow.css";
+import "../features/resources/willow/willow-menu.css";
 import "./chat-attachments.css";
 
 export type ChatAttachment = {
@@ -185,7 +191,7 @@ export function AttachmentButton({ disabled, add, select }: { disabled: boolean;
     <Tooltip content="添加图片或文件"><Motion.button type="button" className="chat-attach-button" disabled={disabled}
       aria-label="添加图片或文件" onClick={() => setOpen(true)} {...springPress}><Paperclip size={18} /></Motion.button></Tooltip>
     {open && <Modal title={library ? "选择资源" : "添加附件"} wide={library} restoreFocusSelector=".chat-attach-button" onClose={() => { setOpen(false); setLibrary(false); }}>
-      {library ? <ResourceLibrary select={async item => { await select(item); setOpen(false); setLibrary(false); }} /> :
+      {library ? <WillowExplorer select={async item => { await select(item); setOpen(false); setLibrary(false); }} /> :
         <div className="attachment-source-body"><div className="attachment-source-actions"><Motion.button type="button" onClick={() => { setOpen(false); input.current?.click(); }} {...springPress}><span className="attachment-source-icon"><Paperclip size={20} /></span><span><strong>上传文件</strong><small>从设备选择图片或文档</small></span></Motion.button>
           <Motion.button type="button" onClick={() => setLibrary(true)} {...springPress}><span className="attachment-source-icon"><Files size={20} /></span><span><strong>从我的资源选择</strong><small>使用已保存的文件</small></span></Motion.button></div><ResourceNotice /></div>}
     </Modal>}

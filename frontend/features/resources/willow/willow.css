@@ -1,0 +1,827 @@
+/*
+ * Willow 资源预览的局部样式：只包裹预览页，不影响正式资源页。
+ *
+ * 外观目标：与「我的资源」正式页共用同一套工作区 Token——中性表面承载内容、
+ * Cobalt 只用于主操作和选中、Lucide 图标、6–8px 圆角、40px 表单高度。
+ * SVAR 只保留表格与拖拽这些原生交互，视觉一律由这里接管。
+ */
+
+.workspace-body.willow-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.willow-explorer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 8px 8px 20px;
+  container: willow / inline-size;
+}
+
+/*
+ * 本页没有预览/详情副标题需要常驻，SVAR 工具栏里的「文件」眉标只是英文 "Files"
+ * 的直译，与壳体标题「资源（Willow 预览）」重复。它占着文件区的第一行，让这片区域
+ * 读起来像另一个页面自带的标题栏；隐藏后这一行本来就只是一段空白，工具栏与表格
+ * 的间距由下面的规则统一。隐藏的是 SVAR 的装饰性标题，不是操作、状态或搜索。
+ */
+.willow-explorer-canvas .wx-toolbar .wx-name {
+  display: none;
+}
+
+/* ---- 工具栏：与正式页 workspace-address-bar / resource-browser-toolbar 同规格 ---- */
+
+.willow-explorer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.willow-explorer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.willow-explorer-toolbar .workspace-command,
+.willow-explorer-toolbar .primary,
+.willow-explorer-toolbar .secondary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  min-height: var(--form-control-height);
+  padding: 0 13px;
+  border-radius: var(--form-radius);
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.willow-explorer-toolbar .icon-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: var(--form-control-height);
+  flex-shrink: 0;
+  border-radius: var(--form-radius);
+  color: var(--muted);
+}
+
+.willow-explorer-toolbar .icon-button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-muted);
+}
+
+.willow-explorer-toolbar .icon-button:disabled {
+  color: var(--muted);
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.willow-explorer-toolbar .resource-search {
+  flex: 1 1 220px;
+  min-width: 140px;
+  max-width: 320px;
+  margin-left: auto;
+}
+
+/* ---- 状态行：真实进度、成功结果与分页提示 ---- */
+
+/*
+ * 状态行不占位，但始终是同一个可访问的 live region。
+ *
+ * 没有状态时状态行是空元素：没有提示时文件区整体上移，有提示时又跳回去——这就是
+ * 「拼接感」里最细的一条。这里把它改成空态不参与布局、有提示时按内容定高：用
+ * `height:0` + 隐藏溢出，不用 display:none / visibility:hidden / aria-hidden——后
+ * 几种会把它移出可访问树，读屏在提示插入时就可能漏读首次播报。live region 节点
+ * 自始至终是同一个，多出来的间距只由外层容器提供一份。
+ */
+.willow-explorer-status {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.willow-explorer-status:not(:empty) {
+  height: auto;
+  overflow: visible;
+}
+
+/*
+ * 外框合并布局容器：状态行与主体同在一个可伸缩的弹性列里，工具栏到文件区的间距
+ * 只由这里的一份 12px 提供，不再叠加空状态行。
+ */
+.willow-explorer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* 文件区与详情的两列布局放在内层，状态行可以独占一整行。 */
+.willow-explorer-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: stretch;
+  gap: 16px;
+  flex: 1 1 0;
+  min-height: 0;
+  /* 内容长于可用高度时整列一起长高、由工作区滚动，而不是让详情溢出压到底栏。 */
+  overflow: auto;
+}
+
+.willow-explorer-busy,
+.willow-explorer-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.willow-explorer-busy {
+  color: var(--ink);
+}
+
+.willow-explorer-ok {
+  color: var(--success-foreground, var(--ink));
+}
+
+.willow-explorer-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.willow-explorer-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--brand-border, var(--line));
+  border-radius: var(--form-radius);
+  background: var(--danger-soft, #fef2f2);
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.willow-explorer-error span {
+  flex: 1;
+  min-width: 0;
+}
+
+.willow-explorer-error .secondary {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--form-radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ---- 主体：文件表格 + 详情 ---- */
+
+/*
+ * 容器与高度：SVAR 根节点自身没有确定高度，外层必须给出。这里跟随工作区可用
+ * 高度而不是写死 vh，避免把工具栏挤出可视区。
+ *
+ * 文件区与详情合用一个外框：本页只有一个工作区、一份数据，不是两张并排的卡片
+ * （设计系统 2.2「页面分区采用整宽布局或受约束容器，不把每个区域都包成卡片」）。
+ */
+.willow-explorer-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/*
+ * 详情并入文件区：桌面用一条淡竖分隔线，窄屏（900px 容器断点）改成淡横分隔。
+ * 不再给详情加四边卡框、圆角与阴影，内部的分隔线、间距和操作保持原样。
+ *
+ * 竖线画在列容器 `.willow-explorer-detail-column` 上（随内容列一起长高），
+ * 详情自身保持内容自然高、宽度填满该列并保留内部滚动——不靠把详情拉成 100% 高
+ * 来画那条线，也不改变详情原有的可滚动行为。
+ *
+ * 两列宽度之和与工作区内容轴对齐（1480 - 8*2 的容器减去 24+24 的分隔留白 = 正好
+ * 坐实 1480），左右两侧的留白各 8px，与工具栏、状态行、底栏同一条轴。
+ */
+.willow-explorer-detail-column {
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+
+.willow-explorer-detail-column > .willow-detail {
+  padding: 16px 24px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  /* 宽度跟满所在列；高度按内容自然增长。 */
+  width: 100%;
+  height: auto;
+  align-self: start;
+  overflow: auto;
+  max-height: 100%;
+}
+
+.willow-explorer-canvas > .wx-theme {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.willow-explorer-canvas .wx-filemanager {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 覆盖 SVAR 的 height:100%：百分比在当前 flex 链路里解析不到确定高度。 */
+  height: auto;
+}
+
+/*
+ * 主题变量桥接到现有 Token。
+ *
+ * 官方 Willow 主题自带一套蓝灰色板，直接使用会与工作台的 Cobalt / Slate 体系脱节。
+ * 这里只改语义变量，不改布局与交互；颜色仍来自 app/styles.css 的 token。
+ */
+.willow-explorer-canvas .wx-willow-theme {
+  --wx-color-primary: var(--brand);
+  --wx-color-primary-font: var(--brand-foreground);
+  --wx-color-primary-selected: var(--brand-soft);
+  --wx-color-link: var(--brand);
+  --wx-color-font: var(--ink);
+  --wx-color-font-alt: var(--muted);
+  --wx-color-font-disabled: var(--muted);
+  --wx-background: var(--surface);
+  --wx-background-alt: var(--surface-muted);
+  --wx-background-hover: var(--surface-muted);
+  --wx-border-color: var(--line);
+  --wx-border: 1px solid var(--line);
+  --wx-border-medium: 1px solid var(--line);
+  --wx-icon-color: var(--muted);
+  --wx-color-danger: var(--danger);
+  --wx-fm-background: var(--surface);
+  --wx-fm-grid-border: 1px solid var(--line);
+  --wx-fm-grid-header-color: var(--surface-muted);
+  --wx-fm-select-background: var(--brand-soft);
+  --wx-fm-box-shadow: var(--shadow-hairline);
+  --wx-table-select-background: var(--brand-soft);
+  --wx-table-header-background: var(--surface-muted);
+  --wx-table-border: 1px solid var(--line);
+  --wx-table-cell-border: 1px solid var(--line);
+  --wx-table-header-cell-border: 1px solid var(--line);
+  --wx-table-header-border: 1px solid var(--line);
+  --wx-table-select-border: inset 3px 0 var(--brand);
+  --wx-font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+  --wx-font-size: 13px;
+  --wx-line-height: 20px;
+  --wx-border-radius: var(--form-radius);
+  --wx-radius-major: var(--form-radius);
+  --wx-button-border-radius: var(--form-radius);
+  --wx-button-font-family: inherit;
+}
+
+/*
+ * 行内文件名。
+ *
+ * `name` 列是 `flexgrow:3` 且没有最小宽度，SVAR 在窄容器里会把它压到几十像素，
+ * 中文文件名于是逐字竖排。这里给它一个可读下限，让压缩转移到容器滚动。
+ * 工具栏标题用同一个类名，但它走下面的独立规则，避免被省略成「文…」。
+ */
+.willow-explorer-canvas .wx-list .wx-cell:first-child {
+  min-width: 220px;
+}
+
+.willow-explorer-canvas .wx-list .wx-name-cell,
+.willow-explorer-canvas .wx-list .wx-name {
+  min-width: 0;
+}
+
+.willow-explorer-canvas .wx-list .wx-name {
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.willow-explorer-canvas .wx-toolbar .wx-left > .wx-name {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: max-content;
+  margin-right: 12px;
+  overflow: visible;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.willow-explorer-canvas .wx-toolbar .wx-left > .wx-search-input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 120px;
+  max-width: 100%;
+}
+
+/* 悬停与选中只改背景，不加外描边；选中色用品牌浅色，与正式页卡片一致。 */
+.willow-explorer-canvas .wx-row:hover {
+  background: var(--surface-muted);
+}
+
+.willow-explorer-canvas .wx-row.wx-selected {
+  background: var(--brand-soft);
+}
+
+/* 文件类型图标统一用中性墨色，避免 SVAR 主题自带的多色图标与工作台冲突。 */
+.willow-explorer-canvas .wx-name-cell .wx-icon {
+  color: var(--muted);
+}
+
+/* ---- 详情 ---- */
+
+.willow-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  /*
+   * 详情本身不画框：外层由 `.willow-explorer-main > .willow-detail` 给一条分隔线，
+   * 与文件区共用同一个外框。这里只保留内边距和间距，桌面列宽与外框对齐。
+   */
+  padding: 16px 24px 16px 0;
+}
+
+.willow-detail-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.willow-detail-heading .workspace-file-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--form-radius);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.willow-detail-title {
+  min-width: 0;
+}
+
+.willow-detail-title h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.willow-detail-title > span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.willow-detail-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.willow-detail-list > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.willow-detail-list dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.willow-detail-list dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.willow-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.willow-detail-actions .primary,
+.willow-detail-actions .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--form-radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.willow-detail-actions .primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-foreground);
+}
+
+.willow-detail-actions .secondary:hover {
+  background: var(--surface-muted);
+}
+
+.willow-detail-actions .primary:hover {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+}
+
+.willow-detail-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ---- 底栏 ---- */
+
+.willow-explorer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 冲突确认 ---- */
+
+.willow-explorer-conflict p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.willow-explorer-conflict ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  margin: 0 0 16px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 13px;
+}
+
+.willow-explorer-conflict li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  overflow-wrap: anywhere;
+}
+
+.willow-explorer-conflict li em {
+  flex: none;
+  font-style: normal;
+  color: var(--muted);
+}
+
+.willow-explorer-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.willow-explorer-conflict-actions button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--form-radius);
+  background: var(--surface);
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.willow-explorer-conflict-actions button:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+
+.willow-explorer-conflict-actions button:disabled {
+  opacity: .6;
+  cursor: progress;
+}
+
+/* ---- 窄屏：文件表格在上、详情在下；工具栏允许换行 ---- */
+
+/*
+ * 900px：主区放完 320px 详情列后，文件表格已不足约 560px，开始影响文件名可读性。
+ * 断点按容器宽度而不是视口判断——侧栏存在时视口 1151px 的主区只有约 1119px。
+ */
+@container willow (max-width: 900px) {
+  .willow-explorer-main {
+    grid-template-columns: minmax(0, 1fr);
+  /* 两段上下排列，行高一律由内容决定（文件区给最小可读高度）。 */
+    grid-template-rows: minmax(320px, auto) auto;
+    /* 网格不被弹性父级钉死在视口高度上，按内容增高，超出部分交给工作区滚动。 */
+    flex: 0 0 auto;
+    overflow: auto;
+  }
+
+  /*
+   * 内容容器同样改为按内容增高：它默认是可收缩的弹性项，会把高度钉在
+   * 「视口剩余高度」上，网格与底栏于是互相错位（底栏停在旧位置、详情溢出）。
+   * 这里放进包裹层后，底栏始终排在详情之后，整体超出时由工作区滚动。
+   */
+  .willow-explorer-body {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  /*
+   * 窄屏不再由父级给确定高度：文件区改用视口比例自身的确定高度，
+   * 否则 SVAR 依赖的百分比高度链取不到参照，会把列表内容高度直接写进来。
+   */
+  .willow-explorer-canvas {
+    flex: 0 0 auto;
+    height: min(58vh, 520px);
+    min-height: 320px;
+  }
+
+  /* 窄屏改为淡横分隔：线画在列容器顶部，详情按内容自然高接在下方。 */
+  .willow-explorer-detail-column {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    /*
+     * 两段上下排列时，详情这一段必须按内容撑高：父级是可收缩的弹性列，
+     * 列容器再带 min-height:0 会让网格行被压到内容以下，详情就叠到底栏上。
+     */
+    min-height: auto;
+  }
+
+  .willow-explorer-detail-column > .willow-detail {
+    padding: 16px 0;
+    align-self: start;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/*
+ * SVAR 树顶部自带一个蓝色「新建」按钮，菜单项（新建文件/文件夹）停靠在本页自己的
+ * 新建下拉里，重复的主按钮会抢走「上传」的主操作地位，因此隐藏树上的这个入口。
+ */
+.willow-explorer-canvas .wx-wrapper > .wx-button {
+  display: none;
+}
+
+/*
+ * SVAR 自带的搜索框只对「已加载」的数据做本地过滤，目录按游标分页时搜不到未加载
+ * 的部分，等于给出不完整结果；本页的 `filter-files` 已经把它拦截掉，输入不会有
+ * 任何效果。它又和工具栏里接真实接口的 `SearchInput` 并排出现（样式、位置、placeholder
+ * 都不同），所以这里按正式资源页的口径收敛为一个搜索入口：隐藏 SVAR 这一个。
+ *
+ * 隐藏的只是 `.wx-search-input` 这一格，工具栏右侧的视图模式切换（`.wx-modes`）
+ * 是同级的独立组件，不受影响；排序由工具栏或列表表头承担，也不经过这里。
+ */
+.willow-explorer-canvas .wx-toolbar .wx-search-input {
+  display: none;
+}
+
+/*
+ * SVAR 工具栏右侧的「预览」图标切换的是它自带的预览面板，与详情区的「预览」
+ * 主操作、双击/Enter 打开的项目文件查看器是同一件事的第三种入口。创建只从
+ * 工具栏「新建」进入、选中项操作只在详情区与右键菜单，因此隐藏这一格，
+ * 只保留视图模式切换。
+ */
+.willow-explorer-canvas .wx-toolbar .wx-preview-icon {
+  display: none;
+}
+
+/*
+ * 目录树侧边栏：隐藏。
+ *
+ * 本页的资源库只有一层「我的资源」根，树里永远只有一个节点，而它独占了 238px
+ * （主区宽度的四分之一），换来的是与面包屑「我的资源」完全重复的信息。正式资源页
+ * 也没有这样的侧边栏，这里按同样口径收敛。
+ *
+ * 隐藏是安全的：树上的「新建」按钮本页早已隐藏，创建走工具栏；目录切换由主区
+ * 面包屑与列表里的「返回上一级」承担，不依赖这棵树。窄屏下 SVAR 本来就把侧边栏
+ * 挪到 -300px 做抽屉，且当前没有打开它的入口，隐藏后不留空档。
+ *
+ * 注意 SVAR 给主内容区写了行内 `width: calc(100% - 248px)`（对应「侧栏 238 +
+ * 间隔 10」）。仅隐藏侧栏会让内容区右侧空出一条，所以下面同时把这行内宽度收回
+ * 整宽——用 `!important` 是因为行内样式优先级最高，而这里必须覆盖它。
+ */
+.willow-explorer-canvas .wx-sidebar {
+  display: none;
+}
+
+.willow-explorer-canvas .wx-content-wrapper .wx-content {
+  width: 100% !important;
+}
+
+@media (max-width: 760px) {
+  .willow-explorer {
+    padding: 0 0 12px;
+  }
+
+  .willow-explorer-toolbar {
+    gap: 8px;
+  }
+
+  .willow-explorer-actions {
+    flex-wrap: wrap;
+  }
+
+  .willow-explorer-toolbar .resource-search {
+    max-width: none;
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .willow-explorer-canvas {
+    min-height: 320px;
+  }
+
+  /* 窄屏优先保住文件名可读性，其余列让出宽度。 */
+  .willow-explorer-canvas .wx-list .wx-cell:first-child {
+    min-width: 160px;
+  }
+
+  .willow-detail {
+    max-height: none;
+  }
+}
+
+/*
+ * 760px：工具栏左半区不再吃固定 35%。
+ *
+ * SVAR 给 `.wx-left` 写死 `width:35%` 且 `justify-content:space-between`，
+ * 视口收到 760 附近时这块只剩两百来像素，标题（max-content）与搜索框一起塞不进去，
+ * 标题就被挤成「文…」。这里让左半区按内容自适应。
+ */
+@media (max-width: 760px) {
+  .willow-explorer-canvas .wx-toolbar {
+    gap: 8px;
+  }
+
+  .willow-explorer-canvas .wx-toolbar .wx-left {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+
+  .willow-explorer-canvas .wx-toolbar .wx-right {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .willow-explorer-canvas .wx-toolbar .wx-left > .wx-search-input {
+    min-width: 0;
+    max-width: 260px;
+  }
+}
+
+/* 触控目标：窄屏与触屏下把工具栏和详情操作提高到 44px。 */
+@media (max-width: 700px), (pointer: coarse) {
+  .willow-explorer-toolbar .icon-button {
+    width: 44px;
+    height: var(--form-touch-height);
+  }
+
+  .willow-detail-actions .primary,
+  .willow-detail-actions .secondary {
+    min-height: var(--form-touch-height);
+  }
+}
+
+/*
+ * 选择器模式（聊天附件「从我的资源选择」）。
+ *
+ * 同一个组件在页面里靠「工作区可用高度」这条高链撑满视口，弹窗里没有这条链：
+ * 继续沿用会得到 `58vh` 的文件区，把工具栏和底栏顶出 720px 的弹窗。这里不改
+ * 任何页面的规则，只按 `.willow-picker` 给弹窗一套自洽的高度：整块按内容排，
+ * 文件区给定高并在内部滚动，详情收窄以留出文件名宽度。
+ */
+.willow-explorer.willow-picker {
+  /* 弹窗自身负责滚动，这里不再吃页面那份 viewport 高度。 */
+  flex: 0 0 auto;
+  min-height: 0;
+  max-width: none;
+  /* 弹窗内容贴边会顶到圆角上，四周留出与正文一致的内边距。 */
+  padding: 16px;
+  gap: 10px;
+}
+
+/* 弹窗内左右各留一点，避免选中态描边贴着圆角。 */
+.willow-explorer.willow-picker .willow-explorer-body {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.willow-explorer.willow-picker .willow-explorer-main {
+  /* 720px 弹窗减去内边距与列间距后放不下 320px 详情列，收到 208px 让文件名保住宽度。 */
+  grid-template-columns: minmax(0, 1fr) 208px;
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+/*
+ * 详情列收窄后，提示文案与操作按钮按弹窗宽度重排：长句不再被列宽裁掉，
+ * 「选择此文件」这类主操作在窄列里也能占满一行。
+ */
+.willow-explorer.willow-picker .willow-detail {
+  padding: 12px 16px;
+}
+
+.willow-explorer.willow-picker .willow-detail-actions {
+  flex-wrap: wrap;
+}
+
+.willow-explorer.willow-picker .willow-explorer-canvas {
+  /*
+   * 给文件区一个确定高度：SVAR 依赖百分比高度链，弹窗里没有可参照的父高，
+   * 不写死会退化成内容高度，几十个条目就能把弹窗撑到视口之外。
+   */
+  flex: 0 0 auto;
+  height: min(46vh, 420px);
+  min-height: 280px;
+}
+
+.willow-explorer.willow-picker .willow-explorer-detail-column {
+  min-height: 0;
+}
+
+.willow-explorer.willow-picker .willow-explorer-footer {
+  flex: 0 0 auto;
+}
+
+/* 弹窗窄到放不下两列时（小屏手机上的选择器）改为上下排列。 */
+@container willow (max-width: 640px) {
+  .willow-explorer.willow-picker .willow-explorer-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .willow-explorer.willow-picker .willow-explorer-detail-column {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    min-height: auto;
+  }
+}
