@@ -19,20 +19,31 @@ def connection(client):
     return result.json()
 
 
-def model(c, name="model-a", rate=3):
+def model(c, name="model-a", *, model_id=None, enabled=False):
     return {"name": name, "model": name, "connection_id": c["id"], "connection_version": c["version"],
-        "policies": prices(rate), "enabled": True}
+        "model_id": model_id, "enabled": enabled}
+
+
+def configure_model(client, mapping, rate):
+    result = client.put(f"/site/admin/model-pricing/models/{mapping['model_id']}",
+                        json={"version": 1, "policies": prices(rate)})
+    assert result.status_code == 200, result.text
+    return result.json()
 
 
 def test_shared_connection_independent_prices_and_frozen_request(accounts, monkeypatch):
     client, db, identity = setup_site(accounts, monkeypatch)
     c = connection(client)
     result = client.post(f"/site/admin/model-connections/{c['id']}/models",
-        json={"connection_version": 1, "models": [model(c), model(c, "model-b", 8)]})
+        json={"connection_version": 1, "models": [model(c), model(c, "model-b")]})
     assert result.status_code == 201, result.text
     first, second = result.json()
-    assert first["prices"] != second["prices"]
+    assert configure_model(client, first, 3)["prices"] != configure_model(client, second, 8)["prices"]
     assert first["connection_id"] == second["connection_id"] == c["id"]
+    for mapping in (first, second):
+        updated = client.put(f"/site/admin/llm-providers/{mapping['id']}",
+            json={**model(c, mapping["model"], enabled=True), "version": mapping["version"]})
+        assert updated.status_code == 200, updated.text
     config = llm_providers.request_provider_config(db, UUID(identity["user"]["id"]), UUID(first["id"]))
     db.commit()
     changed = client.put(f"/site/admin/model-connections/{c['id']}", json={
@@ -59,7 +70,7 @@ def test_batch_atomic_drafts_duplicate_versions_and_permissions(accounts, monkey
     client, db, _ = setup_site(accounts, monkeypatch)
     c = connection(client)
     path = f"/site/admin/model-connections/{c['id']}/models"
-    invalid = {**model(c, "missing-price"), "policies": []}
+    invalid = model(c, "missing-price", enabled=True)
     result = client.post(path, json={"connection_version": 1, "models": [model(c), invalid]})
     assert result.status_code == 422 and "missing-price" in result.text
     assert not db.scalars(select(SiteModelProvider)).all()
@@ -124,8 +135,13 @@ def test_same_platform_connections_keep_keys_and_accept_explicit_zero(accounts, 
     first, second = connection(client), connection(client)
     assert first["id"] != second["id"]
     result = client.post(f"/site/admin/model-connections/{first['id']}/models",
-        json={"connection_version": 1, "models": [model(first, rate=0)]})
-    assert result.status_code == 201 and result.json()[0]["available"]
+        json={"connection_version": 1, "models": [model(first)]})
+    assert result.status_code == 201, result.text
+    mapping = result.json()[0]
+    configure_model(client, mapping, 0)
+    activated = client.put(f"/site/admin/llm-providers/{mapping['id']}",
+        json={**model(first, enabled=True), "version": mapping["version"]})
+    assert activated.status_code == 200 and activated.json()["available"]
     result2 = client.post(f"/site/admin/model-connections/{second['id']}/models",
         json={"connection_version": 1, "models": [model(second)]})
     assert result2.status_code == 201
@@ -160,6 +176,11 @@ def test_explicit_protocol_saved_frozen_validated_and_not_public(accounts, monke
         "models": [{**model(c), "thinking": effort("openai")}]})
     assert response.status_code == 201, response.text
     configured = response.json()[0]
+    configure_model(client, configured, 3)
+    enabled = client.put(f"/site/admin/llm-providers/{configured['id']}",
+        json={**model(c, enabled=True), "version": configured["version"], "thinking": effort("openai")})
+    assert enabled.status_code == 200, enabled.text
+    configured = enabled.json()
     preview = client.post(f"/site/admin/llm-providers/{configured['id']}/thinking/preview", json={
         "version": configured["version"], "connection_id": c["id"], "connection_version": 1,
         "thinking": effort("openai"), "max_output_tokens": 128})

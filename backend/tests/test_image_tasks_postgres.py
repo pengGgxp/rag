@@ -17,7 +17,7 @@ from app.identity.auth import Access, digest, now
 from app.billing.credits import ensure_account
 from app.images.schemas import ImageInput
 from app.model_catalog.capabilities import ImageConfig
-from app.models import AgentToolExecution, Conversation, UserCreditAccount, ImageTask, LoginSession, ModelConnection, SiteModelProvider, UsageEvent, User, WorkspaceFile
+from app.models import AgentToolExecution, CatalogModel, Conversation, UserCreditAccount, ImageTask, LoginSession, ModelConnection, SiteModelProvider, UsageEvent, User, WorkspaceFile
 from test_auth_postgres import auth_postgres
 from test_image_tasks import png
 
@@ -36,7 +36,8 @@ def test_concurrent_image_admission_and_worker_claim_settle_once(auth_postgres, 
         db.add(connection); db.flush()
         config = ImageConfig.model_validate({"generate": True, "specs": [{"operation": "generate", "size": "1024x1024", "quality": "standard", "credits_per_image": "3.25"}]})
         model = SiteModelProvider(key=uuid4().hex, name="Synthetic image", model="synthetic", connection_id=connection.id,
-            supports_chat=False, enabled=True, image_config=config.model_dump(mode="json"))
+            supports_chat=False, enabled=True, image_config=config.model_dump(mode="json"),
+            catalog_model=CatalogModel(name="Synthetic image"))
         db.add(model); db.flush()
         if inline:
             request_id = uuid4()

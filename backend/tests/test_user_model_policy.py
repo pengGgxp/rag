@@ -75,6 +75,7 @@ def test_model_policy_rejects_stale_version_and_invalid_default(accounts):
 
 
 def test_model_policy_rejects_disabled_models(accounts):
+    from app.models import CatalogModel
     admin, _member, db, _admin_identity, target_identity = setup_policy_accounts(accounts)
     connection = ModelConnection(
         name="disabled-policy-model",
@@ -89,6 +90,7 @@ def test_model_policy_rejects_disabled_models(accounts):
         key="disabled-policy-model",
         name="Disabled policy model",
         model="disabled-model",
+        catalog_model=CatalogModel(name="Disabled policy model"),
         enabled=False,
         supports_chat=True,
     )

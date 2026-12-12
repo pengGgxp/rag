@@ -12,9 +12,12 @@ def parse_decimal(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
         raise ValueError("Credits must be a decimal number")
     try:
-        return Decimal(str(value))
+        parsed = Decimal(str(value))
     except InvalidOperation as exc:
         raise ValueError("Credits must be a decimal number") from exc
+    if not parsed.is_finite():
+        raise ValueError("请输入有限小数")
+    return parsed
 
 
 CreditRate = Annotated[
@@ -24,8 +27,21 @@ CreditRate = Annotated[
 ]
 
 
+def decimal_string(value: Decimal) -> str:
+    return format(value.normalize(), "f") if value else "0"
+
+
+def effective_multiplier(default: Decimal, override: Decimal | None) -> Decimal:
+    return default if override is None else override
+
+
+def effective_rate(base, multiplier: Decimal) -> Decimal:
+    return Decimal(str(base)) * multiplier
+
+
 def exact_charge(units, price):
-    return Fraction(units, price["unit_size"]) * Fraction(str(price["credits_per_unit"]))
+    return (Fraction(units, price["unit_size"]) * Fraction(str(price["credits_per_unit"]))
+            * Fraction(price.get("model_multiplier", "1")))
 
 
 def ticks(value):

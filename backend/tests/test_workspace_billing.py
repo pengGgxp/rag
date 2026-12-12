@@ -63,7 +63,7 @@ def user_account(db, user_id):
 def test_shared_selection_never_copies_prices_and_switchback_reads_live_price(shared_billing):
     client, db, workspace, _, provider_id = shared_billing
     assert db.scalars(select(UsagePolicy)).all() == []
-    row = db.get(SiteModelProvider, provider_id)
+    row = db.get(SiteModelProvider, provider_id).catalog_model
     row.prices, row.version = {p["capability"]: p for p in prices(7)}, row.version + 1
     db.commit()
     assert billing.price_snapshot(db, workspace, binding(db, workspace).id)["llm_input_tokens"]["credits_per_unit"] == 7
@@ -100,8 +100,8 @@ def test_request_base_price_and_multiplier_are_frozen(shared_billing):
     billing.start_request(db, workspace, user, request, binding(db, workspace).id, 1)
     first = billing.begin_call(db, request, model(db, workspace))
     billing.finish_call(db, request, first, {"input_tokens": 1000, "completion_tokens": 0}, "completed")
-    db.get(SiteModelProvider, provider_id).prices = {p["capability"]: p for p in prices(3)}
-    db.get(SiteModelProvider, provider_id).version += 1
+    db.get(SiteModelProvider, provider_id).catalog_model.prices = {p["capability"]: p for p in prices(3)}
+    db.get(SiteModelProvider, provider_id).catalog_model.version += 1
     db.get(UserModelPolicy, workspace).billing_multiplier_percent = 10000
     db.commit()
     second = billing.begin_call(db, request, model(db, workspace))
@@ -156,7 +156,7 @@ def test_document_snapshot_survives_base_and_multiplier_edits(shared_billing, ca
 
 def test_missing_or_disabled_blocks_without_fallback_but_explicit_zero_is_valid(shared_billing):
     _, db, workspace, user, provider_id = shared_billing
-    row = db.get(SiteModelProvider, provider_id)
+    row = db.get(SiteModelProvider, provider_id).catalog_model
     original = row.prices
     row.prices = {k: v for k, v in original.items() if k != "llm_cached_input_tokens"}
     db.add(UsagePolicy(account_id=workspace, provider_id=binding(db, workspace).id,
@@ -188,7 +188,7 @@ def test_pending_amount_keeps_original_prices_and_multiplier(shared_billing):
     db.commit()
     assert db.get(ModelUsageRequest, request).status == "pending"
     set_user_multiplier(db, user, 1)
-    db.get(SiteModelProvider, provider_id).prices = {p["capability"]: p for p in prices(0)}
+    db.get(SiteModelProvider, provider_id).catalog_model.prices = {p["capability"]: p for p in prices(0)}
     user_account(db, user).balance = 1300
     db.commit()
     assert billing.finalize_request(db, request, "completed") == 1250
@@ -307,7 +307,7 @@ def test_migration_never_autofills_missing_cache_or_overwrites_legacy_prices(sha
     old = UsagePolicy(account_id=workspace, capability="ocr_pages", unit="pages",
                       unit_size=1, credits_per_unit=999, version=8)
     db.add(old)
-    provider = db.get(SiteModelProvider, provider_id)
+    provider = db.get(SiteModelProvider, provider_id).catalog_model
     provider.prices = {k: v for k, v in provider.prices.items() if k != "llm_cached_input_tokens"}
     db.commit()
     report = migration_command(db, "preview")
@@ -318,4 +318,4 @@ def test_migration_never_autofills_missing_cache_or_overwrites_legacy_prices(sha
     db.rollback()
     db.refresh(old)
     assert old.credits_per_unit == 999 and old.version == 8
-    assert "llm_cached_input_tokens" not in db.get(SiteModelProvider, provider_id).prices
+    assert "llm_cached_input_tokens" not in db.get(SiteModelProvider, provider_id).catalog_model.prices

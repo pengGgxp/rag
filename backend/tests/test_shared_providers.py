@@ -42,9 +42,8 @@ def provider(client, key="one", rate=4):
         "model": "model-one", "connection_id": connection["id"], "connection_version": connection["version"]})
     assert result.status_code == 201, result.text
     row = result.json()
-    result = client.put(f"/site/admin/llm-providers/{row['id']}/pricing", json={"version": row["version"], "policies": prices(rate)})
+    result = client.put(f"/site/admin/model-pricing/models/{row['model_id']}", json={"version": 1, "policies": prices(rate)})
     assert result.status_code == 200, result.text
-    row = result.json()
     result = client.put(f"/site/admin/llm-providers/{row['id']}", json={"name": key,
         "model": "model-one", "connection_id": connection["id"], "connection_version": connection["version"], "enabled": True,
         "version": row["version"]})
@@ -68,7 +67,7 @@ def test_legacy_empty_image_config_is_complete_in_admin_reads_without_db_changes
     row = db.get(SiteModelProvider, UUID(value["id"]))
     row.image_config = {}
     db.commit()
-    before = (row.version, dict(row.prices), row.supports_chat)
+    before = (row.version, dict(row.catalog_model.prices), row.supports_chat)
     expected = ImageConfig().model_dump(mode="json")
     response = owner.get(f"/site/admin/llm-providers/{row.id}")
     assert response.status_code == 200
@@ -77,7 +76,7 @@ def test_legacy_empty_image_config_is_complete_in_admin_reads_without_db_changes
     assert next(item for item in listed if item["id"] == str(row.id))["image_config"] == expected
     db.refresh(row)
     assert row.image_config == {}
-    assert (row.version, row.prices, row.supports_chat) == before
+    assert (row.version, row.catalog_model.prices, row.supports_chat) == before
 
 
 def test_shared_selection_has_no_copies_and_switchback_uses_live_prices(accounts, monkeypatch):
@@ -91,7 +90,7 @@ def test_shared_selection_has_no_copies_and_switchback_uses_live_prices(accounts
     associations = db.scalars(select(LLMProviderConfig).where(LLMProviderConfig.site_provider_id == UUID(p["id"]))).all()
     assert len(associations) == 2
     assert all(not a.encrypted_api_key for a in associations)
-    updated = owner.put(f"/site/admin/llm-providers/{p['id']}/pricing", json={"version": p["version"], "policies": prices(20)})
+    updated = owner.put(f"/site/admin/model-pricing/models/{p['model_id']}", json={"version": 2, "policies": prices(20)})
     assert updated.status_code == 200
     choose(owner, q["id"])
     choose(owner, p["id"])
@@ -183,7 +182,7 @@ def test_migration_idempotent_preserves_ids_and_partial_prices(accounts, monkeyp
     assert not db.get(LLMProviderConfig, old_id).encrypted_api_key
     assert db.get(SiteModelProvider, old.site_provider_id).published is False
     assert policy.credits_per_unit == 19 and policy.version == 6
-    assert "llm_cached_input_tokens" not in db.get(SiteModelProvider, old.site_provider_id).prices
+    assert "llm_cached_input_tokens" not in db.get(SiteModelProvider, old.site_provider_id).catalog_model.prices
     assert not OpenAICompatibleChatProvider(settings=settings).configured
 
 
@@ -215,7 +214,7 @@ def test_choice_and_save_share_availability(accounts, monkeypatch, mode, reason)
     p = provider(owner, rate=0 if mode == "zero" else 4)
     row = db.get(SiteModelProvider, UUID(p["id"]))
     if mode == "missing":
-        row.prices = {}
+        row.catalog_model.prices = {}
     elif mode == "image_only":
         row.supports_chat = False
     elif mode == "disabled":
