@@ -9,6 +9,7 @@ import { ExtensionResults, ExtensionToolbar } from "./list-controls";
 import { filterMcp, mcpHref, mcpStatus, type ExtensionFilters } from "./list-state";
 
 const loadConnections = (signal: AbortSignal) => request<MCPConnection[]>("/agent/mcp", { signal, cache: "no-store" });
+const statusLabel = { enabled: "已启用", disabled: "已停用", pending: "待配置" } as const;
 
 export function McpList({ filters, returnTo, onFilter }: {
   filters: ExtensionFilters;
@@ -31,7 +32,7 @@ export function McpList({ filters, returnTo, onFilter }: {
           <Link className="extension-row extension-mcp-row" href={mcpHref(item.id, returnTo)} prefetch={false}>
             <span className="extension-symbol"><Plug size={20} aria-hidden="true" /></span>
             <span className="extension-copy"><strong>{item.name}</strong><span>{item.allowed_tools.length} 个工具已授权</span></span>
-            <span className="extension-meta" data-status={mcpStatus(item)}>{item.enabled ? "已启用" : "已停用"}</span>
+            <span className="extension-meta" data-status={mcpStatus(item)}>{statusLabel[mcpStatus(item)]}</span>
             <ChevronRight size={16} aria-hidden="true" />
           </Link>
         </li>)}

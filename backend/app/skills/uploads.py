@@ -30,6 +30,10 @@ class ImportSelection(BaseModel):
     items: list[int] = Field(min_length=1)
 
 
+class SiteImportSelection(ImportSelection):
+    auto_install_items: list[int] = Field(default_factory=list)
+
+
 def view(row, parts=None):
     return {"id": str(row.id), "filename": row.filename, "size_bytes": row.size_bytes,
         "part_size": PART_SIZE, "state": row.state, "expires_at": row.expires_at.isoformat(),
@@ -191,16 +195,19 @@ def import_personal(identifier: UUID, payload: ImportSelection, db=Depends(get_d
 
 
 @admin_router.post("/site/admin/skills/uploads/{identifier}/import", status_code=201)
-def import_site(identifier: UUID, payload: ImportSelection, request: Request, db=Depends(get_db),
+def import_site(identifier: UUID, payload: SiteImportSelection, request: Request, db=Depends(get_db),
                 actor=Depends(site_admin)):
+    auto_install = set(payload.auto_install_items)
+    if len(auto_install) != len(payload.auto_install_items) or not auto_install.issubset(payload.items):
+        raise HTTPException(422, "只能为选中导入的 Skill 设置注册时自动安装")
     row = owned(db, identifier, actor.id, None, "site")
     packages = load_packages(db, row)
     selected = select_packages(packages, payload.items)
-    from app.skills.packages import encode_files, review
+    from app.skills.packages import review
     from app.models import SiteSkill, SiteSkillFile
     from app.operations.site_audit import record
     created = []
-    for folder, files in selected:
+    for index, (folder, files) in zip(payload.items, selected):
         manifest = files["SKILL.md"].decode("utf-8")
         from app.skills.discovery import parse
         metadata = parse(manifest, "SKILL.md")
@@ -211,12 +218,13 @@ def import_site(identifier: UUID, payload: ImportSelection, request: Request, db
             raise HTTPException(422, f"{folder} 的名称或简介过长，请先修改 SKILL.md")
         package_review = review(files)
         skill = SiteSkill(name=name, description=description, markdown=manifest,
-            enabled=False, created_by=actor.id, updated_by=actor.id,
+            enabled=False, auto_install_on_signup=index in auto_install,
+            created_by=actor.id, updated_by=actor.id,
             files=[SiteSkillFile(path=path, content=content) for path, content in resources.items()])
         db.add(skill)
         db.flush()
         record(db, actor, "site.skill_created", "site_skill", skill.id, request=request,
-            details={"fields": ["name", "description", "markdown", "files"], "version": skill.version,
+             details={"fields": ["name", "description", "markdown", "files", "auto_install_on_signup"], "version": skill.version,
                      "source": "package_import", "issues": package_review["issues"]})
         created.append({"id": str(skill.id), "name": skill.name})
     remove_upload(db, row, commit=False)

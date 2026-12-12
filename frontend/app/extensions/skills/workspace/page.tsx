@@ -6,18 +6,14 @@ import { useSearchParams } from "next/navigation";
 import { ApiError, request } from "../../../api";
 import { WorkspaceHeader, WorkspaceSkeleton } from "../../../workspace-header";
 import { SkillDetail, type SkillDetailData } from "../../../../features/extensions/extension-list/skill-detail";
-import { readWorkspaceSkillSearch } from "../../../../features/extensions/extension-list/list-state";
+import { readWorkspaceSkillSearch, skillBackLabel } from "../../../../features/extensions/extension-list/list-state";
+import { extensionDetailError } from "../../../../features/extensions/extension-list/detail-errors";
+import { ExtensionError } from "../../../../features/extensions/extension-list/extension-error";
 
 type ResolveState = { data: SkillDetailData | null; error: string; loading: boolean };
 
 function resolveError(cause: unknown) {
-  if (cause instanceof ApiError) {
-    if (cause.status === 401 || cause.status === 403) return "当前无权打开此 Skill。";
-    if (cause.status === 404) return "Skill 不存在或已被移动，请返回列表重新打开。";
-    if (cause.status === 422) return "链接中的 Skill 路径无效，请返回列表重新打开。";
-    if (cause.status === 413) return "Skill 清单超过可打开的大小限制。";
-  }
-  return cause instanceof Error ? cause.message : "无法打开 Skill，请重试。";
+  return extensionDetailError(cause instanceof ApiError ? cause.status : undefined, "skill");
 }
 
 /** 同一清单路径的并发解析共享一个请求，StrictMode 的开发期双挂载也只发一次。 */
@@ -66,8 +62,8 @@ function SkillShell({ children, error, retry, returnTo }: {
     <WorkspaceHeader title="Skill 详情" />
     <div className="workspace-body extension-page skill-detail-page">
       <div className="skill-detail-content">
-        <Link className="extension-back" href={returnTo}><ArrowLeft size={16} />返回 Skill 仓库</Link>
-        {error ? <div className="extension-error" role="alert"><span>{error}</span>{retry && <button className="secondary" onClick={retry}>重试</button>}</div> : children}
+        <Link className="extension-back" href={returnTo}><ArrowLeft size={16} aria-hidden="true" />{skillBackLabel(returnTo)}</Link>
+        {error ? <ExtensionError message={error} retry={retry} /> : children}
       </div>
     </div>
   </>;

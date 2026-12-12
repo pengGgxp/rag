@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { useMotionTokens, useShouldReduceMotion } from "@animate-ui/react/utils/motion";
 import { WorkspaceSkeleton } from "../../../app/workspace-header";
@@ -26,11 +26,11 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
   const composing = useRef(false);
   const reducedMotion = useShouldReduceMotion();
   const { spring } = useMotionTokens();
-  const isSkill = tab === "skills";
-  const refreshLabel = isSkill ? "刷新 Skills" : "刷新 MCP";
+  const noun = tab === "skills" ? "Skill" : tab === "mcp" ? "MCP" : "插件";
+  const refreshLabel = tab === "skills" ? "刷新 Skills" : `刷新 ${noun}`;
   return <div className="extension-toolbar">
-    <SearchInput id={searchId(tab)} className="extension-search" label={isSkill ? "搜索 Skill" : "搜索 MCP"}
-      placeholder={isSkill ? "搜索名称、用途或目录" : "搜索名称或地址"}
+    <SearchInput id={searchId(tab)} className="extension-search" label={`搜索 ${noun}`}
+      placeholder={tab === "mcp" ? "搜索名称或地址" : tab === "plugins" ? "搜索名称或用途" : "搜索名称、用途或目录"}
       value={draft ?? filters.q}
       onClear={() => { composing.current = false; setDraft(null); onFilter({ q: "" }); }}
       onCompositionStart={event => { composing.current = true; setDraft(event.currentTarget.value); }}
@@ -45,7 +45,7 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
         if (composing.current) setDraft(q);
         else onFilter({ q });
       }} />
-    {!isSkill && <LayoutGroup>
+    {tab === "mcp" && <LayoutGroup>
       <fieldset className="extension-filters">
         <legend className="sr-only">启停状态</legend>
         {mcpStatusOptions.map(({ value, label }) => <label key={value}>
@@ -53,7 +53,7 @@ export function ExtensionToolbar({ tab, filters, onFilter, refreshing, refreshBl
             value={value} checked={filters.status === value} onChange={() => onFilter({ status: value })} />
           {filters.status === value && <Motion.span className="extension-filter-highlight" aria-hidden="true"
             layoutId={reducedMotion ? undefined : "extension-filter-selected"} transition={spring.selection} />}
-          <span className="extension-filter-label">{label}</span>
+          <span className="extension-filter-label">{label}{filters.status === value && <Check size={12} aria-hidden="true" />}</span>
         </label>)}
       </fieldset>
     </LayoutGroup>}
@@ -83,7 +83,7 @@ export function ExtensionResults({ tab, filters, loading, error, hasSnapshot, to
   children: ReactNode;
 }) {
   const state = extensionResultsState(loading && !hasSnapshot, hasSnapshot ? null : error, total, visible);
-  const noun = tab === "skills" ? "Skill" : "MCP 连接";
+  const noun = tab === "skills" ? "Skill" : tab === "mcp" ? "MCP 连接" : "插件";
   const retryButton = <button className="secondary" type="button" onClick={() => {
     document.getElementById(`extension-refresh-${tab}`)?.focus({ preventScroll: true });
     retry();

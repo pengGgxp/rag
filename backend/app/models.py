@@ -141,9 +141,6 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_site_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    question_workbench_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    question_workbench_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    legacy_resource_prefix: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -783,7 +780,6 @@ class Conversation(Base):
     skill_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     mcp_server_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     extensions_initialized: Mapped[bool] = mapped_column(default=True)
-    question_workbench: Mapped[bool] = mapped_column(default=False, server_default="false")
     next_sequence: Mapped[int] = mapped_column(Integer, default=0)
     active_request_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -819,6 +815,44 @@ class AgentToolExecution(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MCPConnectionProposal(Base):
+    __tablename__ = "mcp_connection_proposals"
+
+    execution_id: Mapped[UUID] = mapped_column(
+        ForeignKey("agent_tool_executions.id", ondelete="CASCADE"), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    # 保留已确认的回执；连接被删除后，重试不会重新创建它。
+    connection_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+
+
+class WorkspacePlugin(Base):
+    __tablename__ = "workspace_plugins"
+    __table_args__ = (UniqueConstraint("owner_id", "package_id", name="uq_workspace_plugin_package"),)
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    package_id: Mapped[str] = mapped_column(String(64))
+    manifest: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+    files: Mapped[dict] = mapped_column(JSON)
+    bindings: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class WorkspacePluginPreview(Base):
+    __tablename__ = "workspace_plugin_previews"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    manifest: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+    paths: Mapped[list] = mapped_column(JSON)
+    source_path: Mapped[str | None] = mapped_column(Text)
+    archive: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    plugin_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ConversationEvent(Base):
     __tablename__ = "conversation_events"
     request_id: Mapped[UUID] = mapped_column(ForeignKey("conversation_executions.request_id"), primary_key=True)
@@ -836,14 +870,6 @@ class ConversationTitleTask(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-
-class QuestionWorkbenchGrant(Base):
-    __tablename__ = "question_workbench_grants"
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    account_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    enabled: Mapped[bool] = mapped_column(default=False)
-    version: Mapped[int] = mapped_column(default=1)
 
 
 class ConversationLibrary(Base):
@@ -1106,11 +1132,14 @@ class AuditLog(Base):
 
 class SiteSkill(Base):
     __tablename__ = "site_skills"
+    __table_args__ = (UniqueConstraint("market_name_key", name="uq_site_skills_market_name_key"),)
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(64))
     description: Mapped[str] = mapped_column(Text)
     markdown: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    market_name_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    auto_install_on_signup: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     updated_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -1368,4 +1397,3 @@ class RemoteToolExecution(Base):
     status: Mapped[str] = mapped_column(String(24), default="running")
     encrypted_result: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-

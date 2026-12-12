@@ -2,6 +2,7 @@
 
 import { useRef, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
+import { pluginUuid } from "../plugins/plugin-state";
 import {
   extensionListHref, readExtensionLocation, switchExtensionTab,
   type ExtensionFilterMemory, type ExtensionFilters, type ExtensionLocation, type ExtensionTab,
@@ -20,8 +21,8 @@ function subscribe(onChange: () => void) {
 
 function currentSearch() { return window.location.search.slice(1); }
 
-function writeLocation(location: ExtensionLocation, method: "pushState" | "replaceState") {
-  const href = extensionListHref(location) + window.location.hash;
+function writeLocation(location: ExtensionLocation, method: "pushState" | "replaceState", plugin?: string) {
+  const href = extensionListHref(location) + (plugin ? `&plugin=${encodeURIComponent(plugin)}` : "") + window.location.hash;
   if (href === window.location.pathname + window.location.search + window.location.hash) return;
   // 使用 Next 支持的原生历史 API：不重新请求路由，也没有延迟的 URL 写入。
   window.history[method](null, "", href);
@@ -53,5 +54,12 @@ export function useExtensionLocation() {
     writeLocation(selected.location, "pushState");
   }
 
-  return { location, setFilters, selectTab };
+  function selectPlugin(id: string, replace = false) {
+    if (window.location.pathname !== "/extensions") return;
+    const current = readExtensionLocation(currentSearch());
+    if (current.tab !== "plugins") return;
+    writeLocation(current, replace ? "replaceState" : "pushState", pluginUuid(id));
+  }
+
+  return { location, search, setFilters, selectTab, selectPlugin };
 }

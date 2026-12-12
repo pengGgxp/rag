@@ -24,7 +24,7 @@ backend/app/
   files/          文件、资源、预览、下载与额度
   cloud_computer/ 云电脑生命周期、供应商及预览授权
   skills/         Skill 目录、安装、上传与发现
-  integrations/   MCP 与题目工作台等外部接入
+  integrations/   MCP、用户插件等外部接入
   search/         联网搜索、配置及计量
   billing/        积分账本、定价、预留与结算
   payments/       订单、渠道、签名回调与充值配置
@@ -48,7 +48,7 @@ backend/app/
 | 文件 | `files/workspace.py`、`resources.py`、`shared.py` 管理工作区文件和共享对象，`quotas.py` 管理额度 |
 | 云电脑 | `cloud_computer/runtime.py` 管理会话与命令，`adapter.py` 接入供应商，`preview.py` 管理预览授权 |
 | Skill | `skills/catalog.py`、`personal.py`、`uploads.py` 管理平台目录、个人 Skill 和直传 |
-| 外部接入 | `integrations/runtime.py` 装配会话可用工具，`mcp_client.py` 和 `question_workbench.py` 接入外部服务 |
+| 外部接入 | `integrations/runtime.py` 装配会话可用工具，`mcp_client.py` 接入 MCP；`integrations/plugins/` 校验、预览和安装用户插件 |
 | 模型目录 | `model_catalog/connections.py`、`shared_providers.py` 和 `providers.py` 管理连接、模型配置和选择 |
 | 搜索 | `search/settings.py`、`web.py` 和 `billing.py` 管理配置、搜索和用量计量 |
 | 积分与支付 | `billing/credits.py` 和 `workspace.py` 管理账本与计价，`payments/orders.py` 处理订单和签名回调 |

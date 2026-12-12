@@ -3114,3 +3114,13 @@ thead {
   background: var(--surface-muted);
   vertical-align: -0.08em;
 }
+
+@media (max-width: 700px) {
+  /* 手机上由标题栏菜单按钮打开完整导航抽屉；区域面板入口只服务于 701–1024px。 */
+  .workspace-header .mobile-only {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .workspace-pane-trigger { display: none; }
+}

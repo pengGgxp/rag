@@ -29,6 +29,8 @@
 我的资源
 扩展
 ├─ Skills
+│  ├─ 我的 Skills
+│  └─ Skill 市场
 └─ MCP
 
 账户菜单：我的账号、站点管理（仅管理员）、退出登录
@@ -47,7 +49,6 @@
 ├─ Skill 管理、意见反馈
 
 工具与附属（不在主导航）
-├─ 题目工作台（管理员开启后出现）
 ├─ 云电脑预览（独立窗口）
 └─ 充值收银台
 ```
@@ -61,14 +62,18 @@
 /knowledge/{id}/retrieval  检索测试
 /knowledge/{id}/settings   配置
 /resources                 我的资源
-/extensions                扩展（?tab=skills|mcp）
+/extensions                扩展（默认 Skills，?tab=skills|mcp）
+/extensions/skills         Skills 列表直达（重定向到统一列表）
+/extensions/mcp            MCP 列表直达（重定向到统一列表）
+/extensions/skills/market  Skill 市场
+/extensions/skills/workspace?path=…  Skill 详情
+/extensions/mcp/{id}       MCP 详情
 /settings                  个人资料
 /settings/security         登录与安全
 /settings/billing          积分与充值
 /settings/storage          存储与下载
 /settings/audit            操作记录
 /admin/*                   站点后台
-/question-workbench        题目工作台
 /previews/{id}             云电脑预览
 /payments/checkout         充值收银台
 ```
@@ -107,9 +112,9 @@
 
 ## 5. 扩展
 
-- Skills：导入、编辑、启停和删除。
-- MCP：连接、同步、授权和启停。
-- 两个入口复用同一套列表、弹窗和加载状态，不复制页面壳体。
+- Skills：「我的 Skills」导入、编辑、查看和删除当前工作区副本；「Skill 市场」浏览上架 Skill 并复制。市场版本与工作区同名副本分别维护，复制不覆盖已有副本，也不因此放宽权限。
+- MCP：连接、同步、授权和启停；从未成功发现工具的连接显示“待配置”，不改变授权与启停规则。
+- 两个入口复用同一套列表、弹窗和加载状态，不复制页面壳体；`/extensions/skills`、`/extensions/mcp` 兼容直达统一列表，URL、选中态和详情返回地址保持一致。
 
 ## 6. 账户与设置
 

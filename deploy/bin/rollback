@@ -11,13 +11,51 @@ if ! flock -n 9; then
   exit 3
 fi
 version=${1:?current failed release version is required}
-case "$version" in
-  v[0-9]*.[0-9]*.[0-9]*) ;;
-  *) echo "invalid version" >&2; exit 2 ;;
+if ! printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "invalid version" >&2
+  exit 2
+fi
+if [ ! -e /opt/zhiku/current ]; then
+  echo "current release is missing" >&2
+  exit 2
+fi
+current=$(readlink -f /opt/zhiku/current)
+case "$current" in
+  /opt/zhiku/releases/*) ;;
+  *) echo "current release is not managed by this deployment contract" >&2; exit 2 ;;
 esac
-release=/opt/zhiku/releases/$version
-if [ ! -f "$release/evidence.json" ] || [ ! -f "$release/deploy_release.py" ]; then
+release=$(readlink -f "/opt/zhiku/releases/$version")
+if [ "$release" != "$current" ]; then
+  # 只允许回滚当前失败 release；否则传入旧版本即可让 wrapper 执行旧
+  # release 自带的 Python，绕过当前已修复的回滚策略。
+  echo "rollback target is not the current release" >&2
+  exit 2
+fi
+if [ ! -f "$current/evidence.json" ] || [ ! -f "$current/deploy_release.py" ]; then
   echo "release evidence is missing" >&2
   exit 2
 fi
-/usr/bin/python3 "$release/deploy_release.py" rollback "$release"
+# 旧 current release 自带的 Python 没有迁移保护。只有数据库仍停在它自己的
+# head 时，回切到 previous 才不需要恢复备份；数据库已经被后续（可能是破坏性）
+# 迁移推进时，禁止让旧 Python 继续走自动回滚。
+if [ ! -f "$current/alembic_protection.py" ]; then
+  if [ ! -f "$current/release.json" ] || [ ! -f "$current/.env.release" ]; then
+    echo "current release cannot prove its database precondition" >&2
+    exit 4
+  fi
+  expected=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["alembic_head"])' "$current/release.json")
+  observed=$(
+    cd "$current"
+    docker compose --project-directory "$current" \
+      --env-file "$current/.env.release" \
+      -f "$current/compose.yml" \
+      exec -T db psql -U rag -d rag -Atc 'SELECT version_num FROM alembic_version'
+  )
+  observed=$(printf '%s' "$observed" | tr -d '\r\n')
+  if [ "$observed" != "$expected" ]; then
+    echo "current release predates migration protection and the database revision does not match its head; automatic application rollback is disabled. Restore the verified database backup and follow the documented manual recovery procedure." >&2
+    exit 4
+  fi
+fi
+# 固定执行 current release 的脚本，且 version 参数已确认指向同一目录。
+/usr/bin/python3 "$current/deploy_release.py" rollback "$current"

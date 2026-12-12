@@ -22,6 +22,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from alembic_protection import (
+    AUTOMATIC_APP_ROLLBACK,
+    RESTORE_BACKUP_REQUIRED,
+    ancestors,
+    load_revisions,
+    resolve_rollback_policy,
+)
 from payment_proxy import ProxyError, validate_release as validate_payment_proxy
 
 VERSION_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
@@ -43,14 +50,13 @@ REQUIRED_PACKAGE_FILES = {
     "maintenance.py",
     "prune_registry.py",
     "alembic_head.py",
+    "alembic_protection.py",
     "run_release.sh",
     "bootstrap.sh",
     "alembic.ini",
     "release-policy.json",
 }
-REQUIRED_PACKAGE_FILE_NAMES = {
-    "nginx/syfc.moonlitstarway.top",
-    "nginx/preview-syfc.moonlitstarway.top",
+REQUIRED_BIN_FILES = {
     "bin/deploy-release",
     "bin/health",
     "bin/maintenance",
@@ -58,7 +64,39 @@ REQUIRED_PACKAGE_FILE_NAMES = {
     "bin/rollback",
     "bin/retain-releases",
 }
+REQUIRED_PACKAGE_FILE_NAMES = {
+    "nginx/syfc.moonlitstarway.top",
+    "nginx/preview-syfc.moonlitstarway.top",
+}
 REQUIRED_PACKAGE_PREFIXES = ("alembic/", "nginx/", "bin/")
+
+# 旧题库工作台桥接已从知库移除。活跃 release 不生成、不挂载也不向任何容器
+# 下发 QUESTION_WORKBENCH_*。历史服务器的 app.env 或受保护文件可能仍保留这
+# 三个键，发布器只把它们从生成物中剥离，防止密钥继续进入 release；服务器
+# 原始文件保持不动，旧站归档材料不删除。
+LEGACY_WORKBENCH_KEYS = (
+    "QUESTION_WORKBENCH_URL",
+    "QUESTION_WORKBENCH_SECRET",
+    "QUESTION_WORKBENCH_API_URL",
+)
+
+# 旧站部署材料属于回滚证据，发布流程只复制、不删除。
+LEGACY_HOST_CONFIG = (
+    Path("/data1/rag-platform/docker-compose.yml"),
+    Path("/data1/rag-platform/docker-compose.deploy.yml"),
+    Path("/data1/rag-platform/docker-compose.override.yml"),
+    Path("/data1/rag-platform/.env"),
+    Path("/data1/rag-platform/.env.question-workbench"),
+    Path("/data1/rag-platform/scripts/question-workbench.compose.yml"),
+    Path("/tmp/web-image-override.yml"),
+)
+LEGACY_COMPOSE_FILES = (
+    Path("/data1/rag-platform/docker-compose.yml"),
+    Path("/data1/rag-platform/docker-compose.deploy.yml"),
+    Path("/data1/rag-platform/docker-compose.override.yml"),
+    Path("/tmp/web-image-override.yml"),
+    Path("/data1/rag-platform/scripts/question-workbench.compose.yml"),
+)
 
 
 class ReleaseError(RuntimeError):
@@ -119,10 +157,6 @@ class Paths:
         return self.config / "app.env"
 
     @property
-    def workbench_env(self) -> Path:
-        return self.config / ".env.question-workbench"
-
-    @property
     def nginx(self) -> Path:
         return self.nginx_root
 
@@ -132,6 +166,8 @@ class MigrationState:
     current: str | None
     head: str
     has_migration: bool
+    rollback_policy: str = AUTOMATIC_APP_ROLLBACK
+    rollback_policy_source: str = "manifest"
 
 
 def now_iso() -> str:
@@ -191,7 +227,7 @@ def verify_checksums(release_dir: Path) -> None:
         raise ReleaseError(f"invalid checksum file: {exc}") from exc
     if not entries:
         raise ReleaseError("release checksum file is empty")
-    missing = REQUIRED_PACKAGE_FILES - set(entries)
+    missing = (REQUIRED_PACKAGE_FILES | REQUIRED_BIN_FILES) - set(entries)
     nginx_pairs = (
         {"nginx/syfc.moonlitstarway.top", "nginx/preview-syfc.moonlitstarway.top"},
         {"nginx/zk.str1ct.top.conf", "nginx/http-preview.conf"},
@@ -278,7 +314,23 @@ def parse_env_file(path: Path) -> dict[str, str]:
 def _replace_env_value(text: str, key: str, value: str) -> str:
     pattern = re.compile(rf"^[ \t]*{re.escape(key)}[ \t]*=.*$", re.MULTILINE)
     line = f"{key}={value}"
-    return pattern.sub(line, text) if pattern.search(text) else text.rstrip("\n") + f"\n{line}\n"
+    if pattern.search(text):
+        return pattern.sub(line, text)
+    prefix = text.rstrip("\n")
+    return (prefix + "\n" if prefix else "") + line + "\n"
+
+
+def _remove_env_keys(text: str, keys: tuple[str, ...]) -> str:
+    """从 env 文本中删除指定键，避免共享文件继续向其他服务暴露配置。"""
+    pattern = re.compile(
+        # Compose 的 env_file 允许 BOM、行首空白和可选的 export 前缀。
+        # 只删除明确匹配的目标键，其余行保持原样。
+        r"^\ufeff?[ \t]*(?:export[ \t]+)?(?:"
+        + "|".join(re.escape(key) for key in keys)
+        + r")[ \t]*=.*(?:\n|$)",
+        re.MULTILINE,
+    )
+    return pattern.sub("", text)
 
 
 def _database_parts(database_url: str) -> urllib.parse.SplitResult:
@@ -338,39 +390,18 @@ def render_environment(release_dir: Path, paths: Paths | None = None) -> dict[st
     }
     for key, value in metadata.items():
         app_text = _replace_env_value(app_text, key, value)
+    # 旧题库工作台桥接已移除：不再生成、迁移或挂载独立受保护文件。历史
+    # app.env 中残留的三个题库键只从 release 生成物剥离，避免密钥进入活跃
+    # release；服务器上的受保护源文件保持不动，便于旧站回滚与证据核对。
+    app_text = _remove_env_keys(app_text, LEGACY_WORKBENCH_KEYS)
     release_app_env = release_dir / "app.env"
     release_app_env.write_text(app_text, encoding="utf-8")
     release_app_env.chmod(0o600)
     values.update(metadata)
-
-    workbench_values = {}
-    if paths.workbench_env.is_file():
-        workbench_values = parse_env_file(paths.workbench_env)
-        workbench = release_dir / ".env.question-workbench"
-        workbench.write_bytes(paths.workbench_env.read_bytes())
-        workbench.chmod(0o600)
-
-    workbench_url = values.get("QUESTION_WORKBENCH_URL") or "https://q.str1ct.top"
-    workbench_api_url = (
-        values.get("QUESTION_WORKBENCH_API_URL")
-        or "http://question-workbench-api:8100"
-    )
-    # Keep these in app.env as well for the worker and any one-off jobs. They
-    # are non-secret selectors; the bridge secret remains only in its own
-    # protected env_file.
-    if workbench_values.get("QUESTION_WORKBENCH_SECRET"):
-        app_text = _replace_env_value(app_text, "QUESTION_WORKBENCH_URL", workbench_url)
-        app_text = _replace_env_value(
-            app_text, "QUESTION_WORKBENCH_API_URL", workbench_api_url
-        )
-        release_app_env.write_text(app_text, encoding="utf-8")
-        release_app_env.chmod(0o600)
-        values.update(
-            {
-                "QUESTION_WORKBENCH_URL": workbench_url,
-                "QUESTION_WORKBENCH_API_URL": workbench_api_url,
-            }
-        )
+    values = {
+        key: value for key, value in values.items()
+        if key not in LEGACY_WORKBENCH_KEYS
+    }
 
     # Compose interpolation must not become a second copy of the protected
     # application environment. Only values that Compose itself needs are
@@ -429,6 +460,16 @@ def current_state(current: Path) -> dict:
         return {}
 
 
+def previous_alembic_head(previous: Path | None) -> str | None:
+    """读取回滚目标 release 的 Alembic head，未知时返回 ``None``。"""
+    if previous is None:
+        return None
+    try:
+        return str(load_manifest(previous)["alembic_head"])
+    except (OSError, ReleaseError, ValueError, KeyError):
+        return None
+
+
 def query_alembic(release_dir: Path, runner: CommandRunner, *, compose: list[str] | None = None) -> str | None:
     release_app_env = release_dir / "app.env"
     if not release_app_env.is_file():
@@ -452,10 +493,47 @@ def query_alembic(release_dir: Path, runner: CommandRunner, *, compose: list[str
     return value or None
 
 
-def migration_state(release_dir: Path, runner: CommandRunner) -> MigrationState:
+def migration_state(
+    release_dir: Path, runner: CommandRunner, previous: Path | None = None
+) -> MigrationState:
+    """读取数据库迁移状态，并按实际已应用路径决定本次回滚策略。"""
     manifest = load_manifest(release_dir)
     current = query_alembic(release_dir, runner)
-    return MigrationState(current=current, head=manifest["alembic_head"], has_migration=current != manifest["alembic_head"])
+    head = manifest["alembic_head"]
+    revisions = load_revisions(release_dir / "alembic" / "versions")
+    policy = resolve_rollback_policy(
+        revisions,
+        manifest_policy=manifest["database_rollback"],
+        current=current,
+        head=head,
+        previous_head=previous_alembic_head(previous),
+    )
+    return MigrationState(
+        current=current,
+        head=head,
+        has_migration=current != head,
+        rollback_policy=policy,
+        rollback_policy_source=(
+            "manifest"
+            if manifest["database_rollback"] == RESTORE_BACKUP_REQUIRED
+            else "alembic"
+        ),
+    )
+
+
+def record_effective_rollback_policy(release_dir: Path, policy: str) -> None:
+    """把本次部署实际回滚策略写入生成的 .env.release 供健康状态展示。"""
+    env_path = release_dir / ".env.release"
+    if not env_path.is_file():
+        return
+    text = env_path.read_text(encoding="utf-8")
+    updated = _replace_env_value(text, "DEPLOYMENT_ROLLBACK", policy)
+    if updated == text:
+        return
+    temporary = env_path.with_name(env_path.name + ".tmp")
+    temporary.write_text(updated, encoding="utf-8")
+    temporary.chmod(0o600)
+    os.replace(temporary, env_path)
 
 
 def create_backup(release_dir: Path, runner: CommandRunner) -> Path:
@@ -789,15 +867,17 @@ def recover_first_takeover(paths: Paths, release_dir: Path, runner: CommandRunne
     health = health_check(paths)
     install_nginx(paths, release_dir, runner)
     verify_payment_proxy(release_dir, runner, running=True)
+    # 不手造默认 automatic：首次切换的 previous 是 legacy 归档，其 head
+    # 不可知。必须按实际数据库 current、本 release head 与迁移标记重新判定，
+    # 避免把 0084 或显式 restore 证据重写成自动回滚。
+    migration = migration_state(
+        release_dir, runner, paths.previous if paths.previous.exists() else None
+    )
     write_evidence(
         release_dir,
         status="healthy",
         manifest=manifest,
-        migration=MigrationState(
-            current=expected_alembic_head(release_dir),
-            head=manifest["alembic_head"],
-            has_migration=False,
-        ),
+        migration=migration,
         backup=next(iter(sorted((release_dir / "backups").glob("*.dump"))), None),
         nginx={},
         health=health,
@@ -1039,6 +1119,66 @@ def rollback(paths: Paths, previous: Path, runner: CommandRunner) -> None:
     compose_up(paths, runner)
 
 
+def verify_manual_rollback(
+    failed: Path, previous: Path, runner: CommandRunner
+) -> None:
+    """按实际数据库状态复核手动应用回滚是否安全。
+
+    手动回滚只允许针对当前 release 及其证据；显式发布策略要求恢复备份时
+    绝不因证据文件或旧版本而放宽。由迁移标记触发的保护，只有在数据库已经
+    回到 previous release 的 Alembic head（即备份恢复已验证）后才允许继续。
+
+    Args:
+        failed: 当前失败的 release 目录，必须等于 ``paths.current``。
+        previous: 回滚目标 release。
+        runner: 命令执行器。
+
+    Raises:
+        ReleaseError: 证据属于其他 release、显式策略要求恢复备份，或数据库
+            尚未恢复到回滚目标。
+    """
+    manifest = load_manifest(failed)
+    evidence_path = failed / "evidence.json"
+    try:
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ReleaseError(f"rollback evidence is unavailable: {exc}") from exc
+    evidence_policy = evidence.get("database_rollback")
+    evidence_source = evidence.get("rollback_policy_source", "manifest")
+    if (
+        manifest["database_rollback"] == RESTORE_BACKUP_REQUIRED
+        or (
+            evidence_policy == RESTORE_BACKUP_REQUIRED
+            and evidence_source == "manifest"
+        )
+    ):
+        raise ReleaseError(
+            "explicit database rollback policy requires the documented "
+            "backup restore procedure; application rollback is forbidden"
+        )
+    previous_head = previous_alembic_head(previous)
+    if previous_head is None:
+        raise ReleaseError("previous release Alembic head is unknown")
+    current = query_alembic(failed, runner)
+    policy = resolve_rollback_policy(
+        load_revisions(failed / "alembic" / "versions"),
+        manifest_policy=manifest["database_rollback"],
+        current=current,
+        head=manifest["alembic_head"],
+        previous_head=previous_head,
+    )
+    if policy == AUTOMATIC_APP_ROLLBACK:
+        return
+    # 迁移标记触发的保护：数据库回到 previous head 说明备份恢复完成，
+    # 此时回到 previous 应用镜像与数据库结构一致。
+    if current == previous_head:
+        return
+    raise ReleaseError(
+        "database is not at the previous release revision; restore the "
+        "verified backup before application rollback"
+    )
+
+
 def backup_nginx(paths: Paths, release_dir: Path, runner: CommandRunner) -> dict[str, str]:
     backup = release_dir / "nginx-backup"
     backup.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1094,16 +1234,7 @@ def backup_host_config(paths: Paths, release_dir: Path) -> None:
     """Archive the legacy Compose chain and temporary override for evidence only."""
     target = release_dir / "legacy-config"
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
-    candidates = [
-        Path("/data1/rag-platform/docker-compose.yml"),
-        Path("/data1/rag-platform/docker-compose.deploy.yml"),
-        Path("/data1/rag-platform/docker-compose.override.yml"),
-        Path("/data1/rag-platform/.env"),
-        Path("/data1/rag-platform/.env.question-workbench"),
-        Path("/data1/rag-platform/scripts/question-workbench.compose.yml"),
-        Path("/tmp/web-image-override.yml"),
-    ]
-    for source in candidates:
+    for source in LEGACY_HOST_CONFIG:
         if source.is_file():
             destination = target / source.name
             if destination.exists():
@@ -1121,14 +1252,7 @@ def write_legacy_release(paths: Paths, release_dir: Path, runner: CommandRunner)
     """
     target = release_dir / "legacy-running"
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
-    files = [
-        Path("/data1/rag-platform/docker-compose.yml"),
-        Path("/data1/rag-platform/docker-compose.deploy.yml"),
-        Path("/data1/rag-platform/docker-compose.override.yml"),
-        Path("/tmp/web-image-override.yml"),
-        Path("/data1/rag-platform/scripts/question-workbench.compose.yml"),
-    ]
-    compose_files = [path for path in files if path.is_file()]
+    compose_files = [path for path in LEGACY_COMPOSE_FILES if path.is_file()]
     with (target / "compose-files.txt").open("w", encoding="utf-8") as handle:
         for path in compose_files:
             handle.write(str(path) + "\n")
@@ -1198,16 +1322,28 @@ def write_evidence(
     nginx: dict[str, str] | None,
     health: dict | None,
     error: str | None = None,
+    migration_attempted: bool = False,
 ) -> None:
+    policy = (
+        migration.rollback_policy
+        if migration is not None
+        else manifest["database_rollback"]
+    )
     evidence = {
         "status": status,
         "recorded_at": now_iso(),
         "version": manifest["version"],
         "commit": manifest["commit"],
         "images": manifest["images"],
-        "database_rollback": manifest["database_rollback"],
+        "database_rollback": policy,
+        "rollback_policy_source": (
+            migration.rollback_policy_source
+            if migration is not None
+            else "manifest"
+        ),
         "alembic_before": migration.current if migration else None,
         "alembic_expected": migration.head if migration else manifest["alembic_head"],
+        "migration_attempted": bool(migration_attempted),
         "backup": str(backup) if backup else None,
         "backup_sha256": (
             hashlib.sha256(backup.read_bytes()).hexdigest() if backup and backup.is_file() else None
@@ -1217,7 +1353,7 @@ def write_evidence(
         "error": error,
         "rollback_command": (
             f"/opt/zhiku/bin/rollback {manifest['version']}"
-            if manifest["database_rollback"] == "automatic-app-rollback"
+            if policy == "automatic-app-rollback"
             else "Restore the verified database backup before running any application rollback."
         ),
     }
@@ -1229,7 +1365,7 @@ def write_evidence(
     evidence["rollback_commands"] = {
         "application": (
             f"/opt/zhiku/bin/rollback {manifest['version']}"
-            if manifest["database_rollback"] == "automatic-app-rollback"
+            if policy == "automatic-app-rollback"
             else None
         ),
         "database": (
@@ -1315,6 +1451,44 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def takeover_requires_legacy_hold(
+    migration: MigrationState | None,
+    destructive_migration_attempted: bool,
+    release_dir: Path,
+) -> bool:
+    """判断首次切换失败后是否必须保持维护、禁止重启旧生产者。
+
+    迁移状态读取失败、破坏性迁移已经发起，或数据库当前 revision 已包含
+    破坏性迁移（旧回退目标不兼容）时返回 ``True``。普通 additive 迁移且
+    数据库未被推进时返回 ``False``，保持既有首次回退行为。
+
+    Args:
+        migration: 本次部署读取到的迁移状态，读取失败时为 ``None``。
+        destructive_migration_attempted: 是否已经发起破坏性正式迁移。
+        release_dir: release 包目录，用于解析迁移标记。
+
+    Returns:
+        需要禁止重启旧生产者时为 ``True``。
+    """
+    if migration is None or destructive_migration_attempted:
+        return True
+    try:
+        revisions = load_revisions(release_dir / "alembic" / "versions")
+    except (OSError, SyntaxError, ValueError):
+        return True
+    marked = {
+        item.name for item in revisions.values() if item.restore_backup_required
+    }
+    if not marked:
+        return False
+    if migration.current is None:
+        return True
+    current_ancestors = ancestors(revisions, migration.current)
+    if current_ancestors is None:
+        return True
+    return bool(current_ancestors & marked)
+
+
 def transactional_deploy(
     paths: Paths,
     release_dir: Path,
@@ -1332,6 +1506,10 @@ def transactional_deploy(
     verify_checksums(release_dir)
     values = render_environment(release_dir, paths)
     verify_payment_proxy(release_dir, runner)
+    # 既有主机的入口只执行已安装的 wrapper；这里在任何维护/迁移动作前
+    # 原子刷新 checksum-verified 的新 wrapper。放在既有 preflight 检查之后，
+    # 保持 preflight 失败时不产生主机副作用的语义。
+    install_rollback_wrapper(paths, release_dir)
     previous = paths.current.resolve() if paths.current.exists() else None
     migration = None
     backup = None
@@ -1341,6 +1519,12 @@ def transactional_deploy(
     switched = False
     legacy_stopped = False
     stack_replacement_started = False
+    # 实际执行正式迁移前就置位：迁移可能已经提交，只是响应丢失或后续步骤
+    # 失败。首次切换时不能在提交状态未知的情况下重启旧生产者。
+    migration_attempted = False
+    # 只有破坏性迁移会改变旧生产者的兼容性；普通迁移的既有首次回退行为
+    # 保持不变。
+    destructive_migration_attempted = False
     try:
         backup_host_config(paths, release_dir)
         if takeover and not previous:
@@ -1356,7 +1540,8 @@ def transactional_deploy(
             drain_workers(paths, runner)
         else:
             raise ReleaseError("shadow verified; use the explicit takeover action for first cutover")
-        migration = migration_state(release_dir, runner)
+        migration = migration_state(release_dir, runner, previous)
+        record_effective_rollback_policy(release_dir, migration.rollback_policy)
         if migration.has_migration:
             if manifest.get("database_backup_strategy", "full") == "none":
                 raise ReleaseError("a migration release must declare full database backup")
@@ -1365,6 +1550,11 @@ def transactional_deploy(
             (rehearse or (lambda release, runner, values, backup: rehearse_migration(
                 release, runner, values, backup
             )))(release_dir, runner, values, backup)
+            migration_attempted = True
+            # 只把破坏性策略下的正式迁移标为需要阻止旧生产者重启。普通
+            # additive 迁移的既有首次回退行为保持不变。
+            if migration.rollback_policy == RESTORE_BACKUP_REQUIRED:
+                destructive_migration_attempted = True
             migrate(release_dir)
         nginx = {
             name: str(paths.nginx / name)
@@ -1410,6 +1600,7 @@ def transactional_deploy(
                 backup=backup,
                 nginx=nginx,
                 health=health,
+                migration_attempted=migration.has_migration,
             )
         except (OSError, ReleaseError, ValueError) as exc:
             # Release acceptance is based on runtime health. Evidence failure
@@ -1430,11 +1621,43 @@ def transactional_deploy(
                 f"release is healthy but evidence could not be written: {evidence_error}"
             ) from evidence_error
     except Exception as failure:
+        rollback_policy = (
+            migration.rollback_policy
+            if migration is not None
+            else manifest["database_rollback"]
+        )
         if takeover and nginx_maintenance and legacy_stopped and not stack_replacement_started:
-            try:
-                start_legacy_producers(runner)
-            except Exception:
-                pass
+            if takeover_requires_legacy_hold(
+                migration, destructive_migration_attempted, release_dir
+            ):
+                # 正式迁移已经发起（提交状态未知），或数据库已在破坏性 head
+                # 上（current==head，旧回退目标不兼容）时，旧生产者只兼容
+                # 迁移前结构。重启它会把旧站直接暴露在缺表/缺列数据库上；
+                # 保留 Nginx 维护闸门并留下显式恢复证据。
+                try:
+                    (release_dir / "migration-commit-unknown.txt").write_text(
+                        "First takeover failed after a destructive migration was "
+                        "attempted, or the database is already on an incompatible "
+                        "schema. "
+                        + (
+                            "The migration commit state is unknown; "
+                            if destructive_migration_attempted
+                            else "No migration was attempted, but the database "
+                            "revision is already incompatible with legacy producers; "
+                        )
+                        + "legacy producers were not restarted against the database. "
+                        "Keep maintenance active, inspect evidence.json and the "
+                        "database, restore the verified backup when required, and "
+                        "follow the manual first-takeover recovery procedure.\n",
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    pass
+            else:
+                try:
+                    start_legacy_producers(runner)
+                except Exception:
+                    pass
         maintenance_reenable_failed = False
         if switched and not takeover:
             try:
@@ -1461,10 +1684,7 @@ def transactional_deploy(
             switched
             and previous
             and not takeover
-            and (
-                not (migration and migration.has_migration)
-                or manifest["database_rollback"] == "automatic-app-rollback"
-            )
+            and rollback_policy == "automatic-app-rollback"
         )
         rollback_failed = False
         if maintenance_reenable_failed:
@@ -1495,26 +1715,9 @@ def transactional_deploy(
                     + "\n",
                     encoding="utf-8",
                 )
-        # restore-backup-required forbids application rollback before the
-        # verified database backup is restored. Keep the new release symlink
-        # and maintenance state for the explicit recovery procedure.
-        elif switched and not takeover and manifest["database_rollback"] == "automatic-app-rollback":
-            try:
-                restore_previous_link(paths, previous)
-            except Exception as rollback_failure:
-                rollback_failed = True
-                (release_dir / "rollback-failure.json").write_text(
-                    json.dumps(
-                        {
-                            "deploy_error": str(failure),
-                            "rollback_error": str(rollback_failure),
-                            "created_at": now_iso(),
-                        },
-                        indent=2,
-                    )
-                    + "\n",
-                    encoding="utf-8",
-                )
+        # restore-backup-required 时即使本次 current==head 没有待应用迁移，
+        # 也禁止自动切回 previous：回滚目标可能不包含破坏性迁移。保留新
+        # release 链接和维护状态，等待显式恢复流程。
         try:
             write_evidence(
                 release_dir,
@@ -1525,6 +1728,7 @@ def transactional_deploy(
                 nginx=nginx,
                 health=None,
                 error=str(failure),
+                migration_attempted=migration_attempted,
             )
         except (OSError, ReleaseError, ValueError):
             # Preserve the original deployment failure. Evidence write errors
@@ -1638,14 +1842,8 @@ def bootstrap_server(paths: Paths, release_dir: Path) -> None:
         temporary.chmod(0o600)
         os.replace(temporary, paths.app_env)
     paths.app_env.chmod(0o600)
-    legacy_workbench = Path("/data1/rag-platform/.env.question-workbench")
-    if not paths.workbench_env.is_file() and legacy_workbench.is_file():
-        temporary = paths.workbench_env.with_name(paths.workbench_env.name + ".tmp")
-        temporary.write_bytes(legacy_workbench.read_bytes())
-        temporary.chmod(0o600)
-        os.replace(temporary, paths.workbench_env)
-    if paths.workbench_env.is_file():
-        paths.workbench_env.chmod(0o600)
+    # 旧题目工作台桥接已移除：不再把 /data1 的历史受保护文件复制到配置目录。
+    # 既有 /opt/zhiku/config/.env.question-workbench 保持原样，仅作证据归档。
     binaries = paths.root / "bin"
     binaries.mkdir(parents=True, exist_ok=True, mode=0o700)
     for name in (
@@ -1679,6 +1877,31 @@ def bootstrap_server(paths: Paths, release_dir: Path) -> None:
     runner.run(["docker", "compose", "version"])
     paths.incoming.mkdir(parents=True, exist_ok=True, mode=0o700)
     paths.releases.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+
+def install_rollback_wrapper(paths: Paths, release_dir: Path) -> None:
+    """把 checksum-verified release 内的 rollback wrapper 原子安装到主机。
+
+    既有主机的 ``bin/deploy-release`` 只执行已安装的 ``run-release``，不会
+    执行新包自己的 ``run_release.sh``；因此 wrapper 必须由新 release 的
+    生产事务在维护/迁移开始前刷新，已有主机无需先跑 bootstrap。
+
+    Args:
+        paths: 服务器路径集合。
+        release_dir: 已通过 checksum 校验的 release 目录。
+
+    Raises:
+        ReleaseError: release 包内缺少安全 wrapper。
+    """
+    source = release_dir / "bin" / "rollback"
+    if not source.is_file() or source.is_symlink():
+        raise ReleaseError("release is missing the rollback wrapper")
+    target = paths.root / "bin" / "rollback"
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = target.with_name(".rollback.tmp")
+    temporary.write_bytes(source.read_bytes())
+    temporary.chmod(0o700)
+    os.replace(temporary, target)
 
 
 def deploy_release(paths: Paths, incoming: Path, runner: CommandRunner) -> Path:
@@ -1819,19 +2042,21 @@ def main(argv: list[str]) -> int:
             print(f"release taken over: {target.name}")
         elif args.action == "rollback":
             failed = incoming.resolve()
+            if not paths.current.exists() or paths.current.resolve() != failed:
+                raise ReleaseError(
+                    "application rollback is only valid for the current failed release"
+                )
+            if not failed.is_relative_to(paths.releases.resolve()):
+                raise ReleaseError("current release is not managed by this deployment contract")
             previous = paths.previous.resolve() if paths.previous.exists() else None
             if not previous:
                 raise ReleaseError("previous release is missing")
-            evidence = json.loads((failed / "evidence.json").read_text(encoding="utf-8"))
-            if evidence.get("database_rollback") == "restore-backup-required":
-                raise ReleaseError("this release requires database restore before application rollback")
-            if not paths.current.resolve().is_relative_to(paths.releases.resolve()):
-                raise ReleaseError("current release is not managed by this deployment contract")
             current = paths.current.resolve()
             current_manifest = load_manifest(current)
             previous_manifest = load_manifest(previous)
             # Validate saved rollback configuration against today's topology,
             # before changing maintenance state or the current symlink.
+            verify_manual_rollback(failed, previous, runner)
             ensure_release_images(previous, runner)
             verify_payment_proxy(previous, runner)
             maintenance_request(current, True, current_manifest)

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
+from .retired_tools import HISTORY_TOOL_NAMES
 from .tools import evidence_page, text_fields
 from ..models import AgentToolExecution, Chunk, Document, DocumentStatus, KnowledgeBaseStatus, MCPServer
 
@@ -47,14 +48,10 @@ def authorize(db, access, row, message, data):
         names = {f"mcp_{server.id.hex}_{tool_digest({'name': name})[:20]}" for name in server.allowed_tools}
         if row.name not in names:
             raise HTTPException(403, "该工具的授权已撤销")
-    from app.integrations.question_workbench import LABELS
-    if row.name in LABELS:
-        from app.integrations.question_workbench import require_access
-        from ..models import QuestionWorkbenchGrant
-        require_access(db, access)
-        grant = db.get(QuestionWorkbenchGrant, (access.user_id, access.user_id), populate_existing=True)
-        if not grant or not grant.enabled or grant.version != extension.get("version"):
-            raise HTTPException(403, "题目工作台授权已变化，不能读取此结果")
+    if row.name in HISTORY_TOOL_NAMES:
+        # 题库工具已从对话运行时移除，历史结果不再具备可核对的运行时授权。
+        # 读取路径必须 fail-closed，不能因为授权检查被删除而重新开放历史内容。
+        raise HTTPException(403, "题目工作台工具已停用，历史工具结果不能读取")
     # Reading serialized JSON is also reading its embedded document text.
     knowledge = row.name == "search_knowledge_base"
     for evidence in data.get("evidence", []) if knowledge else []:
@@ -70,6 +67,55 @@ def authorize(db, access, row, message, data):
         if access.library(db, document.knowledge_base_id).status == KnowledgeBaseStatus.ARCHIVED:
             raise HTTPException(403, "知识库当前不可用")
     return knowledge
+
+
+def retired_origin(db, conversation_id, message, identifier=None):
+    """沿 read_tool_result 的来源链判断已保存观察是否来自已退役工具。
+
+    历史分页可能多层嵌套；只有每一层都能核对到同一会话内的原始执行记录时才
+    继续追溯。来源链无法核对时按 fail-closed 视为不可用，避免旧正文绕过清单。
+
+    Args:
+        db: 数据库会话。
+        conversation_id: 当前会话 ID，来源链不能跨会话追溯。
+        message: 窗口中的工具消息，可能是被截断的模型投影。
+        identifier: 可选的本次工具调用执行 ID；有完整保存结果时优先用它追溯，
+            避免窗口投影已截断而丢失来源链标记。
+
+    Returns:
+        布尔值；True 表示正文来自已停用工具或来源链无法核对。
+    """
+    from .context_windows import decrypt_items
+    if (message.get("name") or "") in HISTORY_TOOL_NAMES:
+        return True
+    if message.get("name") != "read_tool_result":
+        return False
+    data = metadata(message.get("content"))
+    if identifier is not None:
+        row = db.get(AgentToolExecution, identifier)
+        if row is not None and row.conversation_id == conversation_id and row.encrypted_result:
+            full = decrypt_items(row.encrypted_result)[0]["message"]
+            if full.get("name") == "read_tool_result":
+                message, data = full, metadata(full.get("content"))
+    seen = set()
+    while True:
+        name = message.get("name") or ""
+        if name in HISTORY_TOOL_NAMES:
+            return True
+        if name != "read_tool_result" or not data.get("_origin_result_id"):
+            return False
+        try:
+            identifier = UUID(data["_origin_result_id"])
+        except (ValueError, TypeError):
+            return True
+        if identifier in seen:
+            return True
+        seen.add(identifier)
+        row = db.get(AgentToolExecution, identifier)
+        if row is None or row.conversation_id != conversation_id or not row.encrypted_result:
+            return True
+        message = decrypt_items(row.encrypted_result)[0]["message"]
+        data = metadata(message.get("content"))
 
 
 def read(data, content, identifier, arguments, budget, *, knowledge=False):

@@ -5,7 +5,7 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
@@ -33,6 +33,7 @@ APPLICATION_SERVICES = {
 }
 
 # 这里登记 backend/app/infra/config.py 读取的环境变量，以便检查新增配置。
+# 已从后端删除、仅需从历史服务器 app.env 剥离的历史键见 LEGACY_APP_KEYS。
 APP_KEYS = {
     "DATABASE_URL",
     "REDIS_URL",
@@ -53,9 +54,6 @@ APP_KEYS = {
     "MCP_CREDENTIAL_KEY",
     "MCP_ALLOWED_PRIVATE_HOSTS",
     "MCP_TIMEOUT_SECONDS",
-    "QUESTION_WORKBENCH_URL",
-    "QUESTION_WORKBENCH_API_URL",
-    "QUESTION_WORKBENCH_SECRET",
     "PDF_PARSER",
     "ALIYUN_ACCESS_KEY_ID",
     "ALIYUN_ACCESS_KEY_SECRET",
@@ -144,7 +142,16 @@ GENERATED_APP_KEYS = {
 
 # Kept in the server file for release validation, not read by backend Settings.
 BUILD_METADATA_KEYS = {"NEXT_PUBLIC_API_URL"}
-SEPARATE_APP_KEYS = {"QUESTION_WORKBENCH_SECRET"}
+
+# 旧题库工作台桥接的三个键已从 backend Settings 和后端删除。历史服务器
+# app.env 可能仍保留它们等待人工清理，因此审计接受并单独报告，但发布
+# compose 不得挂载旧受保护文件，也不得把这些键传给任何服务。
+LEGACY_WORKBENCH_ENV_FILE = ".env.question-workbench"
+LEGACY_APP_KEYS = {
+    "QUESTION_WORKBENCH_URL",
+    "QUESTION_WORKBENCH_SECRET",
+    "QUESTION_WORKBENCH_API_URL",
+}
 
 DEPLOYMENT_KEYS = {
     "POSTGRES_PASSWORD",
@@ -228,13 +235,39 @@ def validate(
             volumes = service.get("volumes", [])
             if any(isinstance(item, dict) and item.get("type") == "bind" for item in volumes):
                 fail(f"{name}: source bind mounts are forbidden")
-        if name in {"api", "worker"}:
-            env_files = {
-                item.get("path") if isinstance(item, dict) else item
-                for item in service.get("env_file", [])
+        raw_env_files = service.get("env_file", [])
+        if isinstance(raw_env_files, (str, dict)):
+            raw_env_files = [raw_env_files]
+        env_files = {
+            item.get("path") if isinstance(item, dict) else item
+            for item in raw_env_files
+            if isinstance(item, (str, dict))
+        }
+        environment = service.get("environment", {})
+        if isinstance(environment, dict):
+            environment_keys = set(environment)
+        elif isinstance(environment, list):
+            environment_keys = {
+                str(item).split("=", 1)[0].strip()
+                for item in environment
+                if isinstance(item, str)
             }
-            if ".env.question-workbench" not in env_files:
-                fail(f"{name}: protected question workbench env file is required")
+        else:
+            environment_keys = set()
+        legacy_env_mounted = any(
+            isinstance(path, str)
+            and PurePosixPath(path.replace("\\", "/")).name
+            == LEGACY_WORKBENCH_ENV_FILE
+            for path in env_files
+        )
+        if legacy_env_mounted:
+            fail(f"{name}: legacy question workbench env file must not be mounted")
+        leaked = LEGACY_APP_KEYS & environment_keys
+        if leaked:
+            fail(
+                f"{name}: legacy question workbench settings must not be passed: "
+                f"{sorted(leaked)}"
+            )
 
     if services["api"].get("ports") != ["127.0.0.1:8000:8000"]:
         fail("api must only bind to loopback")
@@ -256,10 +289,12 @@ def validate(
         fail(f"Compose uses undocumented variables: {sorted(undocumented)}")
 
     app_values = parse_env(app_template)
-    unknown_app = set(app_values) - APP_KEYS - BUILD_METADATA_KEYS
+    unknown_app = (
+        set(app_values) - APP_KEYS - BUILD_METADATA_KEYS - LEGACY_APP_KEYS
+    )
     if unknown_app:
         fail(f"application env table contains undocumented keys: {sorted(unknown_app)}")
-    missing_app = (APP_KEYS - SEPARATE_APP_KEYS | BUILD_METADATA_KEYS) - set(app_values)
+    missing_app = (APP_KEYS | BUILD_METADATA_KEYS) - set(app_values)
     if missing_app:
         fail(f"application env table is missing required keys: {sorted(missing_app)}")
 
@@ -286,11 +321,25 @@ def validate(
 
 
 def audit_server_env(app_path: Path, deployment_path: Path | None = None) -> dict:
-    """Report missing/unknown keys from protected files without exposing values."""
+    """在不输出值的前提下审计受保护文件中的键。
+
+    旧题库工作台桥接键已从后端删除，因此既不算未知键，也不属于 app.env
+    的缺失项；旧文件里仍存在的三个历史键只作为迁移/剥离提示报告。
+
+    Args:
+        app_path: 受保护的 app.env 路径。
+        deployment_path: 可选的 .env.release 路径。
+
+    Returns:
+        只包含键名、数量和分类的审计结果。
+    """
     values = parse_env(app_path)
     result = {
         "app_keys": len(values),
-        "unknown": sorted(set(values) - APP_KEYS - BUILD_METADATA_KEYS),
+        "unknown": sorted(
+            set(values) - APP_KEYS - BUILD_METADATA_KEYS - LEGACY_APP_KEYS
+        ),
+        "legacy_workbench_in_app": sorted(LEGACY_APP_KEYS & set(values)),
         "missing_required": sorted(
             (REQUIRED_APP_KEYS - GENERATED_APP_KEYS | BUILD_METADATA_KEYS) - set(values)
         ),
@@ -299,7 +348,7 @@ def audit_server_env(app_path: Path, deployment_path: Path | None = None) -> dic
             if key in values and not values[key].strip()
         ),
         "missing_optional": sorted(
-            APP_KEYS - REQUIRED_APP_KEYS - SEPARATE_APP_KEYS - set(values)
+            APP_KEYS - REQUIRED_APP_KEYS - set(values)
         ),
     }
     if deployment_path is not None:

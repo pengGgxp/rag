@@ -45,9 +45,15 @@ async (page) => {
       knowledge_base_name: "验收知识库" }], traces: [], refused: false, tool_events: tools, display_blocks: blocks };
   const initial = { id: "fixture", title: "排序算法可视化与说明", title_source: "manual", revision: 1,
     updated_at: stamp, active_request_id: null, knowledge_bases: [], compactions: [],
-    skill_ids: [], mcp_server_ids: [], question_workbench: false, messages: [user, assistant] };
+    skill_ids: [], mcp_server_ids: [], messages: [user, assistant] };
   let current = structuredClone(initial);
-  const submissions = [], supplements = [], stops = [];
+  const submissions = [], supplements = [], stops = [], extensionUpdates = [];
+  const skill = { path: ".skills/summarize/SKILL.md", manifest_path: ".skills/summarize/SKILL.md",
+    name: "资料归纳", description: "整理资料并保留依据" };
+  const server = { id: "fixture-mcp", name: "资料工具", url: "https://mcp.example.invalid",
+    transport: "streamable_http", enabled: true, has_credentials: false, header_names: [],
+    version: 1, authorization_version: 1, last_checked_at: stamp,
+    tools: [{ name: "lookup", inputSchema: {} }], allowed_tools: ["lookup"] };
   const attachment = { id: "attachment-note", resource_id: "note-file", filename: "补充资料.txt",
     kind: "document", content_type: "text/plain", size_bytes: 10, available: true };
   const mentioned = { id: "referenced-doc", filename: "验收资料.pdf",
@@ -80,12 +86,20 @@ async (page) => {
     if (path === "/health") return send({ status: "ok", database: "ok", redis: "ok" });
     if (path === "/site/announcement") return send({ announcement: null });
     if (path === "/site/contact") return send({ administrator_contact: "" });
-    if (path === "/question-workbench" || path === "/search/availability") return send({ available: false });
+    if (path === "/search/availability") return send({ available: false });
+    if (path === "/agent/skills") return send([skill]);
+    if (path === "/agent/mcp") return send([server]);
     if (path === "/models/available") return send({ default_provider_id: "fixture-model",
       providers: [{ id: "fixture-model", name: "验收模型", model: "fixture", available: true,
         supports_images: true, context_capacity: 128000, max_output_tokens: 4000 }] });
     if (path === "/conversations") return send({ items: [current], next_cursor: null });
     if (path === "/conversations/fixture") return send(current);
+    if (path === "/conversations/fixture/extensions" && route.request().method() === "PUT") {
+      const input = route.request().postDataJSON();
+      extensionUpdates.push(input);
+      current = { ...current, skill_ids: input.skill_ids ?? [], mcp_server_ids: input.mcp_server_ids ?? [] };
+      return send(current);
+    }
     if (path === "/conversations/fixture/context") return send({ estimated_input_tokens: 1200,
       capacity: 128000, output_reserve: 4000, eligible: true, status: "idle" });
     if (path === "/chat/attachments") return send(attachment);
@@ -349,7 +363,33 @@ async (page) => {
   assert(submissions.length === 4 && submissions[3].query === queuedText
     && submissions[3].attachment_ids[0] === attachment.id && submissions[3].document_ids[0] === mentioned.id,
     "通常终止失败后串行发送队列并保留原始引用");
+  await page.getByRole("button", { name: "对话扩展", exact: true }).click();
+  const extensionDialog = page.getByRole("dialog", { name: "对话扩展", exact: true });
+  await extensionDialog.getByRole("heading", { name: "我的 Skill", exact: true }).waitFor();
+  assert(await extensionDialog.getByText("资料归纳", { exact: true }).isVisible(), "Skill 应保留在对话扩展中");
+  await extensionDialog.getByRole("heading", { name: "我的 MCP", exact: true }).waitFor();
+  assert(await extensionDialog.getByText("题目工作台", { exact: true }).count() === 0,
+    "对话扩展不应再内置题目工作台");
+  const extensionSave = page.waitForResponse(response => response.url().endsWith("/conversations/fixture/extensions")
+    && response.request().method() === "PUT");
+  await extensionDialog.getByRole("checkbox").click();
+  await extensionSave;
+  await extensionDialog.waitFor({ state: "hidden" });
+  assert(extensionUpdates.length === 1 && extensionUpdates[0].mcp_server_ids.includes("fixture-mcp")
+    && !("question_workbench" in extensionUpdates[0]), "扩展选择只提交 Skill 与 MCP");
+  await page.getByRole("button", { name: "对话扩展", exact: true }).click();
+  await extensionDialog.getByRole("checkbox").waitFor();
+  assert(await extensionDialog.getByRole("checkbox").isChecked(), "MCP 选择应立即保留");
+  await page.keyboard.press("Escape");
+  await extensionDialog.waitFor({ state: "hidden" });
+  await composer.fill("/");
+  const slash = page.getByRole("listbox", { name: "命令与扩展", exact: true });
+  await slash.getByRole("option", { name: /资料归纳/ }).waitFor();
+  assert(await slash.getByRole("option", { name: /资料工具/ }).count() === 1, "斜杠菜单应保留 MCP");
+  assert(await slash.getByRole("option", { name: /题目工作台/ }).count() === 0, "斜杠菜单不应再内置题目工作台");
+  await composer.fill("");
+  await slash.waitFor({ state: "hidden" });
   assert(errors.length === 0, `浏览器异常：${errors.join("; ")}`);
   assert(unexpected.length === 0, `缺失夹具：${[...new Set(unexpected)].join(", ")}`);
-  return "PASS: grouped tools, details, downloads, late images, 3 widths, reconnect, input recovery, steering, queue, stop and immediate submission.";
+  return "PASS: grouped tools, details, downloads, late images, 3 widths, reconnect, input recovery, steering, queue, stop, extensions and immediate submission.";
 }

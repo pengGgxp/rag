@@ -1,5 +1,10 @@
 # Question workbench tools missing in background answers
 
+> 历史记录（2026-12-08 更新）：题库已拆为独立插件（Skill + CLI）运行，
+> 不再由知库对话运行时提供出题/组卷工具。本文描述的“API 与普通 Worker
+> 同时挂载桥接配置、发布健康必须连通题库”属于上一版内置接入的修复记录，
+> 不代表当前契约。当前契约见 [题库工作台文档](../question-workbench.md)。
+
 ## Goal and scope
 
 Restore the existing question tools for explicitly selected, authorized

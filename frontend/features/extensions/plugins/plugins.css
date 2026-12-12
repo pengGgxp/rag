@@ -1,0 +1,137 @@
+/* 插件目录、详情与弹窗。
+ * 弹窗结构统一为 .plugin-dialog（正文 + 动作行），正文与动作行共用一套内边距，
+ * 使插件弹窗与全站其它弹窗的头部、留白和操作位置保持一致。 */
+
+.plugin-detail, .plugin-review-contents, .plugin-bindings { display: grid; gap: 12px; min-width: 0; }
+.plugin-detail { max-width: 960px; gap: 20px; }
+.plugin-detail h2, .plugin-detail h3, .plugin-detail h4,
+.plugin-detail p, .plugin-review-contents p { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- 插件详情 ---------- */
+
+.plugin-back { justify-self: start; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.plugin-detail-heading, .plugin-binding-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 16px; }
+.plugin-detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+/* 标题通过编程聚焦以播报载入完成，因此不渲染浏览器默认的聚焦描边。 */
+.plugin-detail-title h2 { min-width: 0; overflow-wrap: anywhere; font-size: 20px; font-weight: 600; line-height: 1.4; }
+.plugin-detail-title h2:focus { outline: none; }
+.plugin-detail-title h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
+.plugin-detail-description { font-size: 14px; line-height: 1.7; color: var(--text-secondary); }
+.plugin-detail-empty { color: var(--muted); font-size: 13px; line-height: 1.7; }
+
+.plugin-status { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-muted); color: var(--text-secondary); font-size: 12px; line-height: 1.6; white-space: nowrap; }
+.plugin-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
+.plugin-status[data-status="installed"], .plugin-status[data-status="ready"] { border-color: color-mix(in srgb, var(--success) 30%, var(--line)); background: color-mix(in srgb, var(--success) 8%, var(--surface)); color: var(--success-foreground); }
+.plugin-status[data-status="modified"], .plugin-status[data-status="pending"] { border-color: color-mix(in srgb, var(--warning) 32%, var(--line)); background: color-mix(in srgb, var(--warning) 9%, var(--surface)); color: var(--warning-foreground); }
+.plugin-status[data-status="missing"] { border-color: color-mix(in srgb, var(--danger) 28%, var(--line)); background: var(--danger-soft); color: var(--danger); }
+
+.plugin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plugin-actions > :is(button, a) { display: inline-flex; align-items: center; gap: 6px; }
+
+.plugin-metadata { margin: 0; display: grid; gap: 6px; }
+.plugin-metadata > div { display: grid; grid-template-columns: minmax(5.5em, auto) minmax(0, 1fr); gap: 8px; }
+.plugin-metadata dt { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.plugin-metadata dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
+
+.plugin-detail-section, .plugin-binding { border-top: 1px solid var(--line); padding-top: 20px; display: grid; gap: 10px; }
+.plugin-detail-section h3 { font-size: 14px; font-weight: 600; line-height: 1.6; }
+.plugin-detail-section > .plugin-bindings > .plugin-binding:first-child { border-top: 0; padding-top: 0; }
+.plugin-bindings { gap: 20px; }
+.plugin-bindings-toolbar { display: flex; justify-content: flex-end; }
+.plugin-bindings-toolbar .text-button, .plugin-binding .text-button { display: inline-flex; align-items: center; gap: 6px; }
+.plugin-binding-heading h4 { font-size: 13px; font-weight: 600; line-height: 1.6; }
+.plugin-binding-endpoint { color: var(--muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.plugin-binding-notice { color: var(--muted); font-size: 12px; line-height: 1.7; }
+
+.plugin-path-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; min-width: 0; }
+.plugin-path-form label { flex: 1 1 230px; display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; font-size: var(--form-label-size); }
+.plugin-path-form > button { display: inline-flex; align-items: center; gap: 6px; }
+
+.plugin-path-form :is(input, select), .plugin-credential-fields input {
+  width: 100%; min-width: 0; min-height: var(--form-control-height); padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--form-radius); background: var(--surface); color: var(--ink); font: inherit;
+}
+.plugin-path-form :is(input, select):focus, .plugin-credential-fields input:focus { outline: none; border-color: var(--brand-border); box-shadow: 0 0 0 3px var(--focus-ring-soft); }
+
+.plugin-file-list { margin: 4px 0 0; padding-inline-start: 20px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.9; }
+.plugin-file-list li > span { display: block; color: var(--muted); }
+
+/* ---------- 插件弹窗 ---------- */
+
+.plugin-dialog { display: grid; min-width: 0; }
+.plugin-dialog-body { display: grid; gap: 16px; min-width: 0; padding: 24px 24px 20px; }
+.plugin-dialog-body > h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
+.plugin-dialog-body p { margin: 0; overflow-wrap: anywhere; }
+.plugin-dialog-lead { font-size: 14px; line-height: 1.7; color: var(--ink); }
+.plugin-dialog-note { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.plugin-dialog-warning { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning) 34%, var(--line)); border-radius: var(--form-radius); background: var(--warning-soft); color: var(--warning-foreground); font-size: 13px; line-height: 1.7; }
+
+.plugin-dialog-details { min-width: 0; border: 1px solid var(--line); border-radius: var(--form-radius); }
+.plugin-dialog-details > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 500; color: var(--ink); }
+.plugin-dialog-details > summary::-webkit-details-marker { display: none; }
+.plugin-dialog-details > summary::before { content: ""; flex: none; width: 0; height: 0; border-left: 5px solid currentColor; border-block: 4px solid transparent; transition: transform .15s; }
+.plugin-dialog-details[open] > summary::before { transform: rotate(90deg); }
+.plugin-dialog-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--form-radius); }
+.plugin-dialog-details > .plugin-file-list { margin: 0; padding: 4px 12px 12px 30px; max-height: 240px; overflow: auto; }
+
+.plugin-credential-fields { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.plugin-credential-fields > label { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; font-size: var(--form-label-size); }
+.plugin-credential-fields legend { padding: 0; font-size: 13px; font-weight: 600; }
+
+.plugin-review-contents { gap: 10px; }
+.plugin-review-contents details { min-width: 0; }
+.plugin-review-contents summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 500; }
+.plugin-review-contents summary::-webkit-details-marker { display: none; }
+.plugin-review-contents summary::before { content: ""; flex: none; width: 0; height: 0; border-left: 5px solid currentColor; border-block: 4px solid transparent; transition: transform .15s; }
+.plugin-review-contents details[open] > summary::before { transform: rotate(90deg); }
+.plugin-review-contents summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+
+/* 动作行：与正文同一左右内边距，右对齐，并在顶部用分隔线表达正文结束。 */
+.plugin-dialog .modal-actions {
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
+  margin: 0; padding: 16px 24px; border-top: 1px solid var(--line);
+}
+.plugin-dialog .modal-actions > .danger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 34px; padding: 0 12px; border: 1px solid var(--danger); border-radius: 5px;
+  background: var(--danger); color: var(--surface); font-size: 12px; font-weight: 500; white-space: nowrap;
+}
+.plugin-dialog .modal-actions > .danger:hover:not(:disabled) { border-color: var(--danger-hover); background: var(--danger-hover); }
+.plugin-dialog .modal-actions > .danger:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.plugin-dialog .modal-actions > :is(.primary, .secondary, .danger) { flex: none; }
+
+/* 详情页头部按钮沿用统一尺寸，使危险操作与相邻按钮对齐。 */
+.plugin-detail-heading .danger, .plugin-detail .plugin-actions > .danger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--surface); color: var(--danger); font-size: 12px; font-weight: 500; white-space: nowrap;
+}
+.plugin-detail-heading .danger:hover:not(:disabled), .plugin-detail .plugin-actions > .danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 36%, var(--line)); background: var(--danger-soft);
+}
+.plugin-detail-heading .danger:focus-visible, .plugin-detail .plugin-actions > .danger:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.plugin-detail-heading .secondary, .plugin-detail .plugin-actions > .secondary { display: inline-flex; align-items: center; gap: 6px; }
+
+.plugin-install-card { min-width: 0; display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--form-radius); }
+.plugin-install-card p { margin: 0; overflow-wrap: anywhere; }
+.plugin-install-card-heading { display: flex; gap: 8px; align-items: flex-start; }
+.plugin-install-card-heading > svg { flex: none; }
+.plugin-install-card-heading > div { min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 700px), (pointer: coarse) {
+  .plugin-actions > :is(button, a), .plugin-back, .plugin-path-form > button,
+  .plugin-path-form :is(input, select), .plugin-credential-fields input,
+  .plugin-dialog-details > summary, .plugin-review-contents summary { min-height: var(--form-touch-height); }
+  .plugin-detail-heading .danger, .plugin-detail .plugin-actions > .danger,
+  .plugin-dialog .modal-actions > :is(.primary, .secondary, .danger) { min-height: var(--form-touch-height); height: auto; }
+}
+@media (max-width: 700px) {
+  /* 窄屏正文与动作行都收到 16px，标题栏同步收边，避免标题比正文多缩进 7px。 */
+  .modal:has(.plugin-dialog) .modal-heading { padding-inline: 16px; }
+  .plugin-dialog-body { padding: 20px 16px 16px; gap: 14px; }
+  .plugin-dialog .modal-actions { padding: 14px 16px; }
+  .plugin-detail-title h2 { font-size: 18px; }
+  .plugin-detail-section, .plugin-binding { padding-top: 16px; }
+  .plugin-bindings { gap: 16px; }
+  .plugin-dialog-details > .plugin-file-list { max-height: 180px; padding: 4px 12px 12px 26px; }
+}

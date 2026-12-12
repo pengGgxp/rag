@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { request } from "../api";
+import { ApiError, request } from "../api";
 import { formatCredits } from "../credit-format";
 
 export type Page<T> = {
@@ -36,6 +36,7 @@ export function useAdminResource<T>(path: string | null) {
     path: string | null;
     data: T | null;
     error: string;
+    errorStatus?: number;
     loading: boolean;
   }>({ path, data: null, error: "", loading: true });
   const sequence = useRef(0);
@@ -57,6 +58,7 @@ export function useAdminResource<T>(path: string | null) {
         setState((value) => ({
           ...value,
           error: e instanceof Error ? e.message : "加载失败",
+          errorStatus: e instanceof ApiError ? e.status : undefined,
           loading: false,
         }));
     }
@@ -70,6 +72,7 @@ export function useAdminResource<T>(path: string | null) {
   return {
     data: state.path === path ? state.data : null,
     error: state.path === path ? state.error : "",
+    errorStatus: state.path === path ? state.errorStatus : undefined,
     loading: path !== null && (state.path !== path || state.loading),
     reload: load,
   };

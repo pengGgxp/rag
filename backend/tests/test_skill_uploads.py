@@ -114,7 +114,11 @@ def test_site_upload_import_creates_separate_disabled_skills(accounts, monkeypat
     assert client.post(f"/site/admin/skills/uploads/{upload_id}/complete", json={}).status_code == 200
     preview = client.get(f"/site/admin/skills/uploads/{upload_id}/preview")
     assert [item["name"] for item in preview.json()["items"]] == ["first", "second"]
-    imported = client.post(f"/site/admin/skills/uploads/{upload_id}/import", json={"items": [0, 1]})
+    import_url = f"/site/admin/skills/uploads/{upload_id}/import"
+    assert client.post(import_url, json={"items": [0], "auto_install_items": [1]}).status_code == 422
+    imported = client.post(import_url, json={"items": [0, 1], "auto_install_items": [1]})
     assert imported.status_code == 201, imported.text
     assert [row.name for row in db.query(SiteSkill).order_by(SiteSkill.name)] == ["first", "second"]
     assert all(not row.enabled for row in db.query(SiteSkill).all())
+    assert all(row.market_name_key is None for row in db.query(SiteSkill).all())
+    assert [row.name for row in db.query(SiteSkill).filter_by(auto_install_on_signup=True)] == ["second"]

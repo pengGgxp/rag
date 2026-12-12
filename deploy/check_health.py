@@ -164,68 +164,6 @@ def verify_storage() -> str:
     return result
 
 
-def verify_question_workbench() -> str:
-    """Check the authenticated workbench bridge on its private network."""
-    cwd = Path("/opt/zhiku/current")
-    env_file = cwd / ".env.release"
-    values = {}
-    if env_file.is_file():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                key, value = line.split("=", 1)
-                values[key] = value
-    app_env = cwd / "app.env"
-    if app_env.is_file():
-        for line in app_env.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                key, value = line.split("=", 1)
-                values[key] = value
-    workbench_env = cwd / ".env.question-workbench"
-    if workbench_env.is_file():
-        for line in workbench_env.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                key, value = line.split("=", 1)
-                values[key] = value
-    if not values.get("QUESTION_WORKBENCH_API_URL"):
-        return "skipped"
-    configuration = None
-    for service in ("api", "worker"):
-        try:
-            identifier = compose_ps(service)
-            output = subprocess.check_output(
-                ["docker", "inspect", identifier, "--format", "{{json .Config.Env}}"],
-                text=True,
-                stderr=subprocess.PIPE,
-            )
-            environment = dict(item.split("=", 1) for item in json.loads(output))
-        except (OSError, ValueError, TypeError, subprocess.CalledProcessError) as exc:
-            raise RuntimeError(f"{service} question workbench configuration is unavailable") from exc
-        current = tuple(environment.get(key, "") for key in (
-            "QUESTION_WORKBENCH_URL", "QUESTION_WORKBENCH_API_URL", "QUESTION_WORKBENCH_SECRET",
-        ))
-        if not all(current) or len(current[2]) < 32:
-            raise RuntimeError(f"{service} question workbench configuration is incomplete")
-        if configuration is not None and current != configuration:
-            raise RuntimeError("API and worker question workbench configurations differ")
-        configuration = current
-    command = [
-        "python", "-c",
-        "import os,urllib.request; "
-        "u=os.environ['QUESTION_WORKBENCH_API_URL'].rstrip('/'); "
-        "q=urllib.request.Request("
-        "u+'/api/health',headers={'User-Agent':'zhiku-deploy-health/1.0'}); "
-        "print(urllib.request.urlopen(q,timeout=5).status)"
-    ]
-    for service in ("api", "worker"):
-        try:
-            output = compose_exec(service, *command).strip()
-        except (OSError, subprocess.CalledProcessError) as exc:
-            raise RuntimeError(f"question workbench is unavailable from {service}") from exc
-        if not output or output.splitlines()[-1] != "200":
-            raise RuntimeError(f"question workbench is unavailable from {service}")
-    return "ok"
-
-
 def check_all(
     base_url: str = "http://127.0.0.1",
     *,
@@ -277,7 +215,6 @@ def check_all(
         if output != expected_alembic:
             raise RuntimeError("database Alembic version does not match the release")
         result["alembic"] = output
-    result["question_workbench"] = verify_question_workbench()
     result["redis_ping"] = verify_redis()
     result["storage"] = verify_storage()
     result["worker"] = verify_worker_heartbeat()
