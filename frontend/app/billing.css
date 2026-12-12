@@ -363,6 +363,10 @@
 .provider-key-label small { font-size: inherit; color: var(--muted); }
 .model-reload { margin-block: var(--form-gap); }
 .pricing-cache-note { color: var(--muted); border-left: 2px solid var(--line); padding-left: 12px; font-size: var(--form-label-size); line-height: 1.7; margin-bottom: var(--form-gap); }
+.model-pricing-hint { margin: 8px 0 var(--form-gap); line-height: 1.7; }
+.model-pricing-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 var(--form-gap); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--form-font-size); }
+.model-pricing-link strong { color: var(--ink); overflow-wrap: anywhere; }
+.model-pricing-link .secondary { display: inline-flex; align-items: center; gap: 8px; min-height: var(--form-control-height); padding-inline: 14px; }
 .pricing-description { color: var(--muted); font-size: var(--form-font-size); line-height: 1.7; margin-bottom: var(--form-section-gap); }
 .pricing-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: var(--form-gap); }
 .pricing-status { display: inline-flex; align-items: center; gap: 8px; font-size: var(--form-font-size); color: var(--ink); font-weight: 500; }

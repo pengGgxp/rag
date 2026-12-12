@@ -8,10 +8,9 @@ import * as Tabs from "../components/ui/tabs";
 import { ApiError, request } from "./api";
 import { AdminHeading, AdminLoad, json, useAdminResource } from "./admin/admin-ui";
 import { useAdminChanges } from "./admin/admin-changes";
-import { availabilityLabel, draftImageConfig, type ModelProvider } from "./model-types";
+import { availabilityLabel, draftImageConfig, type ModelProvider, type SharedModelOption } from "./model-types";
 import { ThinkingDiagnostics } from "./thinking-diagnostics";
 import { ImageConfigFields, ModelConfigFields, draftModel, modelError, modelPayload, type ModelDraft } from "./model-config-fields";
-import { PolicyTable } from "./policy-table";
 import type { ModelConnection } from "./model-connections-panel";
 import "./billing.css";
 
@@ -24,6 +23,7 @@ export function ModelProviderDetail({ id }: { id: string }) {
   const tab = params.get("tab") === "pricing" ? "pricing" : "model";
   const resource = useAdminResource<ModelProvider>(`${base}/${encodeURIComponent(id)}`);
   const connections = useAdminResource<ModelConnection[]>("/site/admin/model-connections");
+  const sharedModels = useAdminResource<{ models: SharedModelOption[] }>("/site/admin/model-pricing");
   const [provider, setProvider] = useState<ModelProvider | null>(null);
   const [form, setForm] = useState<ModelDraft>(draftModel());
   const [original, setOriginal] = useState("");
@@ -39,7 +39,7 @@ export function ModelProviderDetail({ id }: { id: string }) {
   const dirty = !!provider && JSON.stringify({ ...form, connectionId }) !== original;
   useAdminChanges(dirty, busy);
   function accept(value: ModelProvider) {
-    const next = { ...draftModel(value.model, value.prices), name: value.name, enabled: value.enabled,
+    const next = { ...draftModel(value.model, value.model_id), name: value.name, enabled: value.enabled,
       thinking: value.thinking ?? draftModel().thinking, context_capacity: value.context_capacity ?? null,
       supports_images: value.supports_images ?? false,
       supports_chat: value.supports_chat ?? true, chat_protocol: value.chat_protocol ?? value.api_protocol,
@@ -99,7 +99,7 @@ export function ModelProviderDetail({ id }: { id: string }) {
         <Tabs.Root value={tab} onValueChange={switchTab} activationMode="manual">
           <Tabs.List className="model-detail-tabs" aria-label="模型详情">
             <Tabs.Trigger value="model" disabled={busy}><Settings2 size={17} /><strong>模型设置</strong></Tabs.Trigger>
-            <Tabs.Trigger value="pricing" disabled={busy}><Coins size={17} /><strong>价格</strong></Tabs.Trigger>
+            <Tabs.Trigger value="pricing" disabled={busy}><Coins size={17} /><strong>定价</strong></Tabs.Trigger>
           </Tabs.List>
           <Tabs.Content value="model"><fieldset className="provider-form-fields" disabled={busy}>
             <div className="provider-form-grid"><label>供应商连接
@@ -108,7 +108,9 @@ export function ModelProviderDetail({ id }: { id: string }) {
                 {connections.data?.map(c => <option key={c.id} value={c.id}>{c.name}{!c.enabled ? "（已停用）" : ""}</option>)}
               </select></label></div>
             {connections.error && <p className="form-error">{connections.error}<button type="button" className="secondary" onClick={connections.reload}>重试</button></p>}
-            <ModelConfigFields value={form} change={setForm} platform={selected?.platform} apiProtocol={form.chat_protocol} />
+            <ModelConfigFields value={form} change={setForm} platform={selected?.platform} apiProtocol={form.chat_protocol}
+              bindable={sharedModels.data?.models.map(item => ({ id: item.id, name: item.name,
+                version: item.version, configured: item.configured }))} />
             <label className="provider-enabled"><input type="checkbox" checked={form.enabled}
               onChange={e => setForm({ ...form, enabled: e.target.checked })} />启用模型</label>
           </fieldset>
@@ -117,9 +119,11 @@ export function ModelProviderDetail({ id }: { id: string }) {
               thinkingVersion={provider.thinking_version ?? 0} thinking={form.thinking} maxOutput={form.max_output_tokens} dirty={dirty} />
           </details>}</Tabs.Content>
           <Tabs.Content value="pricing">
-            <p className="pricing-description">修改影响后续新调用，既有消费不变。免费请明确填写 0。</p>
-            {form.supports_chat && <PolicyTable name="模型基准价" policies={form.policies} busy={busy} requirePrices={form.enabled}
-              update={(price, patch) => setForm(v => ({ ...v, policies: v.policies.map(p => p.capability === price.capability ? { ...p, ...patch } : p) }))} />}
+            <p className="pricing-description">输入、输出基准积分由该模型统一维护，供应商侧只配置倍率。修改影响后续新调用，既有消费不变。</p>
+            <div className="model-pricing-link">
+              <span>当前共用模型：<strong>{provider.model_name}</strong></span>
+              <Link className="secondary" href="/admin/pricing">前往定价管理<Coins size={15} /></Link>
+            </div>
             {(form.image_config.generate || form.image_config.edit) && <fieldset className="provider-form-fields" disabled={busy}>
               <ImageConfigFields value={form.image_config} change={image_config => setForm(value => ({ ...value, image_config }))} />
             </fieldset>}

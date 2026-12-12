@@ -1,0 +1,560 @@
+/* 模型定价（#173）：基准价与倍率分开维护，保存前预览生效价。 */
+
+.pricing-board {
+  display: grid;
+  gap: var(--form-section-gap);
+  padding-bottom: var(--form-section-gap);
+}
+
+.pricing-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 0 var(--form-gap);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+
+.pricing-summary-strip strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pricing-section {
+  display: grid;
+  gap: var(--form-gap);
+}
+
+.pricing-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--form-gap);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.pricing-section-heading > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pricing-section-heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.pricing-section-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  line-height: 1.7;
+  max-width: 68ch;
+}
+
+.pricing-section-heading > button,
+.pricing-section-heading > .pricing-section-action {
+  flex-shrink: 0;
+  min-height: var(--form-control-height);
+}
+
+/* 模型列表 + 基准价编辑 */
+.pricing-model-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  gap: var(--form-section-gap);
+  align-items: start;
+}
+
+.pricing-model-list {
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--form-radius);
+  padding: 6px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.pricing-model-list button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-height: var(--form-control-height);
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--form-radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--form-font-size);
+  text-align: start;
+  cursor: pointer;
+}
+
+.pricing-model-list button:hover {
+  background: var(--surface-muted);
+}
+
+.pricing-model-list button[aria-current="true"] {
+  background: var(--brand-soft, #eff6ff);
+  border-color: var(--brand);
+}
+
+.pricing-model-list button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.pricing-model-list small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pricing-model-list button[aria-current="true"] small {
+  color: var(--brand);
+}
+
+.pricing-editor-panel {
+  display: grid;
+  gap: var(--form-gap);
+  min-width: 0;
+}
+
+.pricing-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.pricing-editor-head strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.pricing-editor-head small {
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 供应商倍率 */
+.pricing-connection-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pricing-connection-picker button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--form-control-height);
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--form-radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--form-font-size);
+  cursor: pointer;
+}
+
+.pricing-connection-picker button[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft, #eff6ff);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.pricing-connection-picker button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.pricing-connection-picker small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pricing-connection-picker button[aria-pressed="true"] small {
+  color: var(--brand);
+}
+
+.pricing-multiplier-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--form-gap);
+  padding-bottom: var(--form-gap);
+  border-bottom: 1px solid var(--line);
+}
+
+.pricing-multiplier-form > label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  max-width: 260px;
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+
+.pricing-multiplier-form > button {
+  min-height: var(--form-control-height);
+}
+
+.pricing-multiplier-form > .pricing-form-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* 映射表 */
+.pricing-mapping-table {
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+
+.pricing-mapping-head,
+.pricing-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.3fr) minmax(120px, 1fr) minmax(150px, 1fr)
+    minmax(120px, .8fr) minmax(96px, .7fr) 88px;
+  gap: 12px var(--form-gap);
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.pricing-mapping-head {
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  font-weight: 500;
+}
+
+.pricing-mapping-identity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pricing-mapping-identity strong {
+  font-size: var(--form-font-size);
+}
+
+.pricing-mapping-identity code {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.pricing-mapping-cell {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--form-font-size);
+}
+
+.pricing-mapping-cell > small,
+.pricing-cell-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pricing-mapping-cell strong {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pricing-cell-label {
+  display: none;
+}
+
+.pricing-multiplier-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--form-radius);
+  background: var(--surface);
+  max-width: 140px;
+}
+
+.pricing-multiplier-input:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.pricing-multiplier-input input {
+  border: 0;
+  background: transparent;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--form-control-height) - 2px);
+  padding: 0 8px 0 10px;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.pricing-multiplier-input input:focus {
+  outline: none;
+}
+
+.pricing-multiplier-input span {
+  padding-right: 10px;
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+
+.pricing-multiplier-input[data-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.pricing-inherit-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+
+.pricing-inherit-note[data-override="true"] {
+  color: var(--brand);
+}
+
+.pricing-mapping-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pricing-mapping-action button {
+  min-height: 36px;
+}
+
+.pricing-inline-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.pricing-inline-preview strong {
+  color: var(--ink);
+  font-size: var(--form-font-size);
+}
+
+/* 保存前预览 */
+.pricing-preview {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--form-radius);
+  background: var(--surface-muted);
+}
+
+.pricing-preview[data-kind="error"] {
+  border-left-color: var(--danger);
+  background: var(--surface);
+}
+
+.pricing-preview-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.pricing-preview-heading strong {
+  font-size: var(--form-font-size);
+}
+
+.pricing-preview-heading small {
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.pricing-preview-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px var(--form-gap);
+  margin: 0;
+}
+
+.pricing-preview-prices > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pricing-preview-prices dt {
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+
+.pricing-preview-prices dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pricing-preview-prices dd small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  margin-inline-start: 4px;
+}
+
+.pricing-preview-impact {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--form-label-size);
+  line-height: 1.7;
+}
+
+.pricing-preview-impact ul {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+}
+
+.pricing-preview-impact li {
+  overflow-wrap: anywhere;
+}
+
+.pricing-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.pricing-preview-actions button {
+  min-height: var(--form-control-height);
+}
+
+.pricing-preview-actions > span {
+  color: var(--muted);
+  font-size: var(--form-label-size);
+}
+
+.pricing-empty {
+  margin: 0;
+  padding: 20px 0;
+  color: var(--muted);
+  font-size: var(--form-font-size);
+}
+
+.pricing-noscript {
+  color: var(--warning-foreground);
+}
+
+@media (max-width: 900px) {
+  .pricing-model-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pricing-model-list {
+    display: flex;
+    max-height: none;
+    overflow-x: auto;
+    padding: 6px;
+  }
+
+  .pricing-model-list button {
+    width: auto;
+    flex: 0 0 auto;
+    min-width: 150px;
+  }
+
+  .pricing-mapping-head {
+    display: none;
+  }
+
+  .pricing-mapping-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px var(--form-gap);
+    padding: var(--form-gap) 0;
+  }
+
+  .pricing-mapping-identity {
+    grid-column: 1 / -1;
+  }
+
+  .pricing-cell-label {
+    display: block;
+  }
+
+  .pricing-mapping-action {
+    grid-column: 2;
+    justify-content: flex-end;
+    align-self: end;
+  }
+}
+
+@media (max-width: 700px) {
+  /* 基准价表格在窄屏改为两列堆叠；billing.css 的 @container 规则依赖
+     .pricing-editor 容器上下文，这里再兜一层，避免窄屏横向溢出。 */
+  .pricing-board .policy-table-header {
+    display: none;
+  }
+
+  .pricing-board .policy-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px var(--form-gap);
+  }
+
+  .pricing-board .policy-capability {
+    grid-column: 1 / -1;
+  }
+
+  .pricing-board .policy-field-label {
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  .pricing-board .policy-input,
+  .pricing-board .policy-input input {
+    min-width: 0;
+  }
+
+  .pricing-model-list button,
+  .pricing-connection-picker button,
+  .pricing-section-heading > button,
+  .pricing-section-heading > .pricing-section-action,
+  .pricing-multiplier-form > button,
+  .pricing-multiplier-form > label,
+  .pricing-preview-actions button {
+    min-height: var(--form-touch-height);
+  }
+
+  .pricing-multiplier-input input {
+    min-height: calc(var(--form-touch-height) - 2px);
+  }
+
+  .pricing-multiplier-form > label,
+  .pricing-multiplier-input {
+    max-width: none;
+    width: 100%;
+  }
+
+  .pricing-multiplier-form > button {
+    width: 100%;
+  }
+}
